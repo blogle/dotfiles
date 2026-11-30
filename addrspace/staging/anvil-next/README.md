@@ -9,10 +9,9 @@ and database PVC. Render it without a cluster:
 kubectl kustomize addrspace/staging/anvil-next
 ```
 
-Before adding the overlay to Flux, pin the daemon Deployment image and
-`ANVIL_SANDBOX_IMAGE` to the verified registry digests from the same rewrite
-revision. Provision the `anvild-master-key` SealedSecret for `anvil-next`, and
-onboard the GitHub App and model credentials over an authorized port-forward.
+The base and both image digests come from Anvil revision `f36fd553fc5e271de8de332dbe9b948cc3fb2675` ([candidate build](https://github.com/blogle/anvil/actions/runs/46357258972)). The `anvild-master-key` SealedSecret is scoped to `anvil-next`; preserve it with the database across rollouts.
+
+After activating the canary, onboard the GitHub App and model credentials over an authorized port-forward. Confirm how the private operator API will be isolated from sandbox workloads and unrelated cluster workloads before onboarding credentials or submitting commissions.
 Existing SealedSecrets for `dotfiles` cannot be reused under a new namespace.
 
 Run a bounded commission through the private Service to verify the cluster's

@@ -1,0 +1,12 @@
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: anvild-master-key
+  namespace: anvil-next
+spec:
+  encryptedData:
+    ANVIL_SECRET_KEY: AgC1llySaQBgJwssFSgTlgws8pcX3+Vmcz7GF6Ss9rfzDq311yrPXwj9ToI/4qreqoddHvYLz9U0sdqUsLRym1g9h+lLsfNvvDHGM4cTFcY1Lrpdb0/FhX3Iuqm7d93/TU6Ts0AkGxmqZn3zvNRd3sVo46q4LKBTGpN5Q8NhdrT4J/5s/v2D61+kp7ERbUazDCrhv4+203tr74qgH2kqc75l9Y2ieUV/H/IcaYJJzsVRhApyBUBtxGJlyJRMurCHHSxFD+deoKJ/s5+mvXLwcQ6gGhjV660KCIqJmCfzYMZOq/EB0iv2IcRMqlXNlXDC+aPvGicvmH0M60Rom17jLyA7S71to1yUvAyjXVog4SFovYNdxbWmGauxHQLmPJT1q+UqIBsiUyrTWKUzwSOHkVMgEAUZ8NY/CSgMW5YqpyqnG1S1PoaNB4ftAwEkSeK39cM7dDg4so27CBL1G4m7rwkRMiEFyVXr/UjZRunmtI1xtQRYJqR27WOPj2PnuxWIR7tmaEuValSS+a1CsgzKFbHIc+cw629GoxY26WJ0l2FDmFf4y2sPX5yz5EHZctYlo9DNhuB4Aen8pU0KUBn5S902l+AbLBy2+WOQhIdQJd2FTkpVxeNbtFw1mFqe8anwRzvPmXrSAqNAkcB8dH8WPNTW2hj8VSh4dXwI/V2zQSn0ir4N8CGVSCTWo82tSKff3I02cdDm9zwxx6reiky/aV9l8y4z3O7fgnlPOGeQfSq+ulNkSVGlRQAvMqickmdQ20U15AVoYU2PP/DN7vsWmaYt
+  template:
+    metadata:
+      name: anvild-master-key
+      namespace: anvil-next
