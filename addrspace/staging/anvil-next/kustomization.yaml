@@ -4,9 +4,15 @@ kind: Kustomization
 namespace: anvil-next
 
 resources:
-  - github.com/blogle/anvil//deploy/agent-sandbox?ref=dbadb8a4488c5af8c10e12610b7ff85d14a9e53b
+  - github.com/blogle/anvil//deploy/agent-sandbox?ref=f36fd553fc5e271de8de332dbe9b948cc3fb2675
   - namespace.yaml
   - shared-nix.yaml
+  - anvild-master-key.sealed.yaml
+
+images:
+  - name: anvil-daemon
+    newName: ghcr.io/blogle/anvil-daemon-next
+    digest: sha256:0c8dbb7c8e242d5a1f9cb35bb564bb0e1fb5d370355feccd12f145dcac3aa6f3
 
 patches:
   - patch: |-
@@ -22,6 +28,8 @@ patches:
                 env:
                   - name: ANVIL_SHARED_NIX_CLAIM
                     value: anvil-nix-shared
+                  - name: ANVIL_SANDBOX_IMAGE
+                    value: ghcr.io/blogle/anvil-sandbox-next@sha256:68704e02c160a4a4dd0b88bd1460b4d068e9bb177fb662a5e6f976c4dcbaaa45
   - patch: |-
       apiVersion: v1
       kind: PersistentVolumeClaim
