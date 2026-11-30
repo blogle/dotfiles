@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: anvil-next
+
+resources:
+  - github.com/blogle/anvil//deploy/agent-sandbox?ref=dbadb8a4488c5af8c10e12610b7ff85d14a9e53b
+  - namespace.yaml
+  - shared-nix.yaml
+
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: anvild
+      spec:
+        template:
+          spec:
+            containers:
+              - name: anvild
+                env:
+                  - name: ANVIL_SHARED_NIX_CLAIM
+                    value: anvil-nix-shared
+  - patch: |-
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: anvild-state
+      spec:
+        storageClassName: openebs-zfspv
