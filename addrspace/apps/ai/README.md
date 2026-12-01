@@ -41,18 +41,31 @@ stored as a SHA-256 hash in the optional Kubernetes Secret
 process. See [auth README](../auth/README.md#ollama-api-token-bootstrap) for
 minting and sealing instructions.
 
-Merge this provider configuration into the existing global OpenCode config
-(`~/.config/opencode/opencode.json` on this laptop), preserving its other
-settings:
+The existing global OpenCode config (`~/.config/opencode/opencode.json` on this
+laptop) uses the v1 schema. Its provider entry is:
 
 ```jsonc
 {
-  "$schema": "https://opencode.ai/config.json",
-  "providers": {
+  "provider": {
     "ollama": {
-      "settings": {
+      "name": "Ollama",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
         "baseURL": "https://ollama.thejeffer.net/v1",
         "apiKey": "{env:OLLAMA_API_KEY}"
+      },
+      "models": {
+        "qwen3.8:27b": {
+          "name": "Qwen3.8 27B",
+          "limit": { "context": 12288, "output": 1024 },
+          "tool_call": true
+        },
+        "inkling-2-mini": {
+          "name": "Inkling 2 Mini",
+          "limit": { "context": 12288, "output": 1024 },
+          "tool_call": true,
+          "reasoning": true
+        }
       }
     }
   }
@@ -66,9 +79,20 @@ OpenCode with it in the process environment:
 OLLAMA_API_KEY="$(< ~/.config/opencode/ollama-api-key)" opencode
 ```
 
-OpenCode discovers completion models via Ollama's `/api/tags` and `/api/show`
-endpoints. The embedding model remains available through Ollama's API but does
-not appear as a chat model in OpenCode.
+OpenCode uses Ollama's `/api/tags` and `/api/show` endpoints for model discovery.
+The embedding model remains available through Ollama's API but does not appear
+as a chat model in OpenCode. OpenCode's output limit is set to 1,024 tokens, and
+both model definitions use a 12K context for this GPU budget.
+
+The two configured MCP servers' tool schemas exceed that context budget when
+combined with OpenCode's agent prompt. Disable them for a local Ollama session
+with a process-local config overlay (this does not edit the saved MCP settings):
+
+```sh
+export OLLAMA_API_KEY="$(< ~/.config/opencode/ollama-api-key)"
+export OPENCODE_CONFIG_CONTENT='{"mcp":{"Markdown Vault":{"enabled":false},"lific":{"enabled":false}}}'
+opencode run --model ollama/inkling-2-mini "Your prompt"
+```
 
 The node actually has about 48 GiB RAM, rather than the approximately 128 GiB
 assumed by the initial specification, so the pod is limited to 32 GiB. The
@@ -80,9 +104,14 @@ runner; there is no FlashAttention path for this architecture, and Inkling's
 low-bit weights do not use native NVFP4 acceleration on these GPUs. Benchmark
 claims from newer GPUs should not be assumed to match local throughput. A 16K
 or larger Inkling request runs out of VRAM on the Titan Vs, so the shared
-`OLLAMA_CONTEXT_LENGTH` default is 12K for the OpenAI-compatible laptop path.
-Qwen and Inkling weights also cannot both remain resident across 35 GiB of
-VRAM; Ollama evicts/reloads them with the configured five-minute keep-alive.
+Inkling 2 Mini's model card advertises a native context window of 1,048,576
+tokens. That is the model capability, not the context currently allocated by
+this deployment: `OLLAMA_CONTEXT_LENGTH=12288` is the tested server default for
+the Titan Vs, and the laptop OpenCode model limits mirror it. A 16K Inkling
+request failed VRAM allocation during testing, so the one-million-token window
+is not currently available on this hardware/runtime configuration. Qwen and
+Inkling weights also cannot both remain resident across 35 GiB of VRAM; Ollama
+evicts/reloads them with the configured five-minute keep-alive.
 
 ## GPU and observability
 
