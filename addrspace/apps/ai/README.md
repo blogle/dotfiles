@@ -78,9 +78,11 @@ watch physical free space on the ZFS pool.
 The host GPUs are Volta (compute capability 7.0). Ollama selects the CUDA 12
 runner; there is no FlashAttention path for this architecture, and Inkling's
 low-bit weights do not use native NVFP4 acceleration on these GPUs. Benchmark
-claims from newer GPUs should not be assumed to match local throughput. Qwen
-and Inkling weights also cannot both remain resident across 35 GiB of VRAM;
-Ollama evicts/reloads them with the configured five-minute keep-alive.
+claims from newer GPUs should not be assumed to match local throughput. A 16K
+or larger Inkling request runs out of VRAM on the Titan Vs, so the shared
+`OLLAMA_CONTEXT_LENGTH` default is 8K for the OpenAI-compatible laptop path.
+Qwen and Inkling weights also cannot both remain resident across 35 GiB of
+VRAM; Ollama evicts/reloads them with the configured five-minute keep-alive.
 
 ## GPU and observability
 
