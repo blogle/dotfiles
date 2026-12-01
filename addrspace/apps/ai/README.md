@@ -104,9 +104,14 @@ runner; there is no FlashAttention path for this architecture, and Inkling's
 low-bit weights do not use native NVFP4 acceleration on these GPUs. Benchmark
 claims from newer GPUs should not be assumed to match local throughput. A 16K
 or larger Inkling request runs out of VRAM on the Titan Vs, so the shared
-`OLLAMA_CONTEXT_LENGTH` default is 12K for the OpenAI-compatible laptop path.
-Qwen and Inkling weights also cannot both remain resident across 35 GiB of
-VRAM; Ollama evicts/reloads them with the configured five-minute keep-alive.
+Inkling 2 Mini's model card advertises a native context window of 1,048,576
+tokens. That is the model capability, not the context currently allocated by
+this deployment: `OLLAMA_CONTEXT_LENGTH=12288` is the tested server default for
+the Titan Vs, and the laptop OpenCode model limits mirror it. A 16K Inkling
+request failed VRAM allocation during testing, so the one-million-token window
+is not currently available on this hardware/runtime configuration. Qwen and
+Inkling weights also cannot both remain resident across 35 GiB of VRAM; Ollama
+evicts/reloads them with the configured five-minute keep-alive.
 
 ## GPU and observability
 
