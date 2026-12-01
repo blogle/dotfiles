@@ -170,7 +170,7 @@ jobs:
             --dry-run >/dev/null
       - name: Validate Renovate configuration
         if: steps.changes.outputs.relevant == 'true'
-        run: npx --yes --package renovate@45.6.3 renovate-config-validator --strict renovate.json5
+        run: npx --yes --package renovate@44.264.1 renovate-config-validator --strict renovate.json5
       - name: Validate Renovate dependency extraction
         if: steps.changes.outputs.relevant == 'true'
         run: python addrspace/tests/check-renovate-extraction.py
