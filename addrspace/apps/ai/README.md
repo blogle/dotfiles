@@ -17,8 +17,8 @@ ownership model rather than bypassing scheduler accounting.
 
 ## Versions and models
 
-- Ollama 0.40.18, linux/amd64 image digest
-  `sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec`
+- Ollama 0.40.19, linux/amd64 image digest
+  `sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4`
 - `qwen3.8:27b`: general + agentic coding model.
 - `inkling-2-mini`: Thinking Machines' looped MoE model.
 - `qwen3-embedding:0.6b`: used by Markdown Vault MCP.
