@@ -30,7 +30,7 @@ spec:
                       - nandstorm
       containers:
         - name: ollama
-          image: docker.io/ollama/ollama:0.40.9@sha256:1914dade358389ce67f527f8d54914f0872fdafdc7a95980096ad0ff6a381196
+          image: docker.io/ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
           imagePullPolicy: IfNotPresent
           env:
             - name: OLLAMA_HOST
