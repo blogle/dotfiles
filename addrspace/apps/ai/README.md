@@ -1,10 +1,12 @@
 # Shared local inference
 
-Ollama runs as one replica in the `ai` namespace and is available only inside
-the cluster at `http://ollama.ai.svc.cluster.local:11434`. It has no Ingress or
-external Service. The pod requests all three Titan V GPUs and uses `Recreate`,
-because a rolling replacement could not schedule while the old pod held every
-GPU. Ollama cloud features are disabled so requests remain local.
+Ollama runs as one replica in the `ai` namespace. In-cluster consumers use
+`http://ollama.ai.svc.cluster.local:11434`; laptop clients use
+`https://ollama.thejeffer.net` through Traefik and the bearer-token
+`auth-api` middleware. The API route is not protected by the browser SSO
+redirect. The pod requests all three Titan V GPUs and uses `Recreate`, because a
+rolling replacement could not schedule while the old pod held every GPU. Ollama
+cloud features are disabled so requests remain local.
 
 Ollama is used here for heterogeneous, intermittent homelab inference with
 dynamic model residency. Reconsider vLLM or SGLang if sustained throughput,
@@ -15,27 +17,70 @@ ownership model rather than bypassing scheduler accounting.
 
 ## Versions and models
 
-- Ollama 0.33.3, linux/amd64 image digest
-  `sha256:57a73f11f75b32b97b59b003f351445c9c2a8af4b9d586ecdc928dee6150ef26`
-- `qwen3.8:27b`: model digest
-  `22130167c4c20e20c7b71454612966ca8e8171e9b3cc8ab6ce8aa6cbfec79643`
-- `qwen3.5:9b`: model digest
-  `6488c96fa5faab64bb65cbd30d4289e20e6130ef535a93ef9a49f42eda893ea7`
-- `phi4-mini-reasoning:3.8b`: model digest
-  `3ca8c2865ce91b6be853a25e56edfefa4f473db55a391611989b753ecf0fa419`
-- `qwen3-embedding:0.6b`: model digest
-  `ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d`
+- Ollama 0.40.9, linux/amd64 image digest
+  `sha256:1914dade358389ce67f527f8d54914f0872fdafdc7a95980096ad0ff6a381196`
+- `qwen3.8:27b`: general + agentic coding model.
+- `inkling-2-mini`: Thinking Machines' looped MoE model.
+- `qwen3-embedding:0.6b`: used by Markdown Vault MCP.
 
-The model sidecar removes the replaced `qwen3.6:35b-a3b` model before pulling
-these tags because both Qwen models would exceed the 40 GiB claim together. It
-then gates pod readiness until all required models are available.
-`/root/.ollama` is backed by the `ollama-models-zfs` claim at
-`/persist/llm/ollama`.
+The model sidecar deletes retired `qwen3.6:35b-a3b`, `qwen3.5:9b`, and
+`phi4-mini-reasoning:3.8b` blobs before pulling the required list, then gates pod
+readiness until all required models are available. The approximate Ollama
+library sizes total about 38 GiB for these models, leaving roughly 2 GiB in the
+40 GiB claim. Check PVC usage after the pull; expand the claim if actual blob
+sizes or future models exhaust that margin. `/root/.ollama` is backed by the
+`ollama-models-zfs` OpenEBS ZFS PVC (not a direct hostPath).
+
+## Laptop access from OpenCode
+
+Traefik forwards `/api` and `/v1` for `ollama.thejeffer.net` through the
+`auth-api` middleware. The gate requires a bearer token and returns JSON 401s;
+it does not redirect API clients through Pocket ID's browser login. A PAT is
+stored as a SHA-256 hash in the optional Kubernetes Secret
+`auth/ollama-api-tokens`; the plaintext is only for the laptop's OpenCode
+process. See [auth README](../auth/README.md#ollama-api-token-bootstrap) for
+minting and sealing instructions.
+
+Merge this provider configuration into the existing global OpenCode config
+(`~/.config/opencode/opencode.json` on this laptop), preserving its other
+settings:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "ollama": {
+      "settings": {
+        "baseURL": "https://ollama.thejeffer.net/v1",
+        "apiKey": "{env:OLLAMA_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+The PAT is in `~/.config/opencode/ollama-api-key` with mode `0600`. Launch
+OpenCode with it in the process environment:
+
+```sh
+OLLAMA_API_KEY="$(< ~/.config/opencode/ollama-api-key)" opencode
+```
+
+OpenCode discovers completion models via Ollama's `/api/tags` and `/api/show`
+endpoints. The embedding model remains available through Ollama's API but does
+not appear as a chat model in OpenCode.
 
 The node actually has about 48 GiB RAM, rather than the approximately 128 GiB
 assumed by the initial specification, so the pod is limited to 32 GiB. The
-40 GiB hostPath claim is a declared allocation rather than a filesystem quota;
-operators must also watch physical free space on `rpool/safe/persist`.
+40 GiB PVC is thin-provisioned on `rpool/safe/kubernetes`; operators must also
+watch physical free space on the ZFS pool.
+
+The host GPUs are Volta (compute capability 7.0). Ollama selects the CUDA 12
+runner; there is no FlashAttention path for this architecture, and Inkling's
+low-bit weights do not use native NVFP4 acceleration on these GPUs. Benchmark
+claims from newer GPUs should not be assumed to match local throughput. Qwen
+and Inkling weights also cannot both remain resident across 35 GiB of VRAM;
+Ollama evicts/reloads them with the configured five-minute keep-alive.
 
 ## GPU and observability
 
@@ -118,6 +163,9 @@ provide that stable FHS symlink to the Nix-store binary before registration.
   CPU/FastEmbed run. The client currently hardcodes batches of four; DCGM
   showed one Titan V at 100% and about 6.2 GiB during the rebuild. FTS,
   semantic, and hybrid searches all returned results afterward.
+- This validation record predates the current model list. Re-run cold-load,
+  generation, and embedding measurements after the Inkling rollout; do not use
+  the historical Qwen/Phi numbers as current performance guarantees.
 - A pod-template rollout completed in 53 seconds. Deployment events showed
   the old replica scaled to zero before the new pod was created, so the
   all-GPU allocation did not deadlock. The replacement found 11 existing

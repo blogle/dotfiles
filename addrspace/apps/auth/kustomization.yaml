@@ -1,7 +1,14 @@
 resources:
   - namespace.yaml
+  - auth-gate.yaml
   - pocket-id.yaml
   - pocket-id-secrets.sealed.yaml
   - tinyauth.yaml
   - tinyauth-credentials.sealed.yaml
   - tinyauth-grafana-oidc-v3.sealed.yaml
+  - ollama-api-tokens.sealed.yaml
+configMapGenerator:
+  - name: auth-gate-code
+    namespace: auth
+    files:
+      - auth-gate.js

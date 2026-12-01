@@ -97,18 +97,19 @@ spec:
             - |
               endpoint=http://127.0.0.1:11434
               until curl -fsS "$endpoint/api/version" >/dev/null; do sleep 2; done
-              # Free space before pulling the replacement; both Qwen models do not fit.
-              old_model=qwen3.6:35b-a3b
-              models=$(curl -fsS "$endpoint/api/tags")
-              case "$models" in
-                *"\"name\":\"${old_model}\""*)
-                  echo "removing replaced model ${old_model}"
-                  curl -fsS --no-progress-meter -X DELETE "$endpoint/api/delete" \
-                    -H 'Content-Type: application/json' \
-                    -d "{\"model\":\"${old_model}\"}" >/dev/null
-                  ;;
-              esac
-              for model in qwen3.8:27b qwen3.5:9b phi4-mini-reasoning:3.8b qwen3-embedding:0.6b; do
+              # Remove retired blobs before pulling replacements into the 40 GiB claim.
+              for old_model in qwen3.6:35b-a3b qwen3.5:9b phi4-mini-reasoning:3.8b; do
+                models=$(curl -fsS "$endpoint/api/tags")
+                case "$models" in
+                  *"\"name\":\"${old_model}\""*)
+                    echo "removing retired model ${old_model}"
+                    curl -fsS --no-progress-meter -X DELETE "$endpoint/api/delete" \
+                      -H 'Content-Type: application/json' \
+                      -d "{\"model\":\"${old_model}\"}" >/dev/null
+                    ;;
+                esac
+              done
+              for model in qwen3.8:27b inkling-2-mini qwen3-embedding:0.6b; do
                 echo "ensuring model ${model}"
                 curl -fsS --no-progress-meter -X POST "$endpoint/api/pull" \
                   -H 'Content-Type: application/json' \
@@ -162,3 +163,37 @@ spec:
     - name: http
       port: 11434
       targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ollama
+  namespace: ai
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: auth-auth-api@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - ollama.thejeffer.net
+      secretName: ollama-tls
+  rules:
+    - host: ollama.thejeffer.net
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: ollama
+                port:
+                  name: http
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: ollama
+                port:
+                  name: http

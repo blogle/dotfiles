@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-gate
+  namespace: auth
+  labels:
+    app: auth-gate
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: auth-gate
+  template:
+    metadata:
+      labels:
+        app: auth-gate
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: auth-gate
+          image: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+          imagePullPolicy: IfNotPresent
+          command: ["node", "/app/auth-gate.js"]
+          env:
+            - name: PORT
+              value: "8080"
+            - name: POCKET_ID_ISSUER
+              value: https://id.thejeffer.net
+            - name: JWT_AUDIENCE
+              value: https://ollama.thejeffer.net
+            - name: TOKENS_FILE
+              value: /run/tokens/tokens.json
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            failureThreshold: 12
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+            - name: tokens
+              mountPath: /run/tokens
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: auth-gate-code
+            defaultMode: 0444
+        - name: tokens
+          secret:
+            secretName: ollama-api-tokens
+            optional: true
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-gate
+  namespace: auth
+  labels:
+    app: auth-gate
+spec:
+  selector:
+    app: auth-gate
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: auth-api
+  namespace: auth
+spec:
+  forwardAuth:
+    address: http://auth-gate.auth.svc.cluster.local:8080/auth
+    trustForwardHeader: true
+    authRequestHeaders:
+      - Authorization
+      - X-Forwarded-Method
+      - X-Forwarded-Uri
+      - X-Forwarded-Host
+    authResponseHeaders:
+      - Remote-User
+      - Remote-Name
+      - Remote-Email
+      - Remote-Groups
+      - Remote-Sub
