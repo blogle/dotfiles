@@ -1,0 +1,103 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { after, before, test } = require('node:test');
+
+const issuer = 'https://id.example.test';
+const audience = 'https://ollama.thejeffer.net';
+const token = 'a-test-token-that-is-not-a-credential';
+const tokenFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'auth-gate-test-')), 'tokens.json');
+fs.writeFileSync(tokenFile, JSON.stringify({
+  tokens: [{
+    id: 'test-client',
+    subject: 'test-user',
+    name: 'test client',
+    sha256: crypto.createHash('sha256').update(token).digest('hex'),
+    scopes: ['ollama:invoke'],
+    expires: '2099-01-01T00:00:00Z',
+  }],
+}));
+
+process.env.POCKET_ID_ISSUER = issuer;
+process.env.JWT_AUDIENCE = audience;
+process.env.TOKENS_FILE = tokenFile;
+
+const { server, verifyJwt, verifyPat } = require('./auth-gate.js');
+const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256', use: 'sig' };
+const originalFetch = globalThis.fetch;
+let baseUrl;
+
+function makeJwt(claimOverrides = {}, headerOverrides = {}) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const header = encode({ alg: 'RS256', typ: 'at+jwt', kid: 'test-key', ...headerOverrides });
+  const claims = encode({
+    iss: issuer,
+    aud: audience,
+    sub: 'client-opencode',
+    scope: 'ollama:invoke',
+    exp: Math.floor(Date.now() / 1000) + 300,
+    ...claimOverrides,
+  });
+  const signingInput = `${header}.${claims}`;
+  const signature = crypto.sign('RSA-SHA256', Buffer.from(signingInput), privateKey).toString('base64url');
+  return `${signingInput}.${signature}`;
+}
+
+before(async () => {
+  globalThis.fetch = async (input, options) => {
+    const url = String(input);
+    if (url === `${issuer}/.well-known/openid-configuration`) {
+      return new Response(JSON.stringify({ issuer, jwks_uri: `${issuer}/jwks` }), { status: 200 });
+    }
+    if (url === `${issuer}/jwks`) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+    return originalFetch(input, options);
+  };
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  globalThis.fetch = originalFetch;
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(path.dirname(tokenFile), { recursive: true, force: true });
+});
+
+test('accepts a scoped, unexpired opaque token and returns identity headers', async () => {
+  const response = await fetch(`${baseUrl}/auth`, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      'x-forwarded-method': 'POST',
+      'x-forwarded-uri': '/v1/chat/completions',
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('remote-user'), 'test-user');
+});
+
+test('requires a bearer token and rejects unknown or disallowed routes', async () => {
+  const headers = { 'x-forwarded-method': 'POST', 'x-forwarded-uri': '/v1/chat/completions' };
+  assert.equal((await fetch(`${baseUrl}/auth`, { headers })).status, 401);
+  assert.equal((await fetch(`${baseUrl}/auth`, { headers: { ...headers, authorization: 'Bearer wrong' } })).status, 401);
+  assert.equal((await fetch(`${baseUrl}/auth`, {
+    headers: { ...headers, authorization: `Bearer ${token}`, 'x-forwarded-uri': '/api/delete' },
+  })).status, 403);
+});
+
+test('validates Pocket ID JWT signature, issuer, audience, expiry, and scope', async () => {
+  const validJwt = makeJwt();
+  const valid = await verifyJwt(validJwt, 'ollama:invoke');
+  const invalidSignature = validJwt.split('.');
+  invalidSignature[2] = `${invalidSignature[2][0] === 'A' ? 'B' : 'A'}${invalidSignature[2].slice(1)}`;
+  assert.equal(valid.user, 'client-opencode');
+  assert.equal(await verifyJwt(makeJwt({ aud: 'https://wrong.example' }), 'ollama:invoke'), null);
+  assert.equal(await verifyJwt(makeJwt({ exp: Math.floor(Date.now() / 1000) - 1 }), 'ollama:invoke'), null);
+  assert.equal(await verifyJwt(makeJwt({ scope: 'ollama:read' }), 'ollama:invoke'), null);
+  assert.equal(await verifyJwt(makeJwt({ iss: 'https://wrong.example' }), 'ollama:invoke'), null);
+  assert.equal(await verifyJwt(makeJwt({}, { typ: 'JWT' }), 'ollama:invoke'), null);
+  assert.equal(await verifyJwt(invalidSignature.join('.'), 'ollama:invoke'), null);
+});
