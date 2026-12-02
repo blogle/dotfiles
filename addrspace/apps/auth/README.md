@@ -29,14 +29,15 @@ the first PAT is provisioned.
 ### Ollama API token bootstrap
 
 Generate a distinct high-entropy token per client and store only its SHA-256
-hash in `auth/ollama-api-tokens`. Keep the plaintext in the client's local
-secret store/environment; never commit it. Example bootstrap from a trusted
+hash in `auth/ollama-api-tokens`. Keep the plaintext in the client's protected
+local configuration; never commit it or inject it into OpenCode's process
+environment. Example bootstrap from a trusted
 operator shell (requires `openssl`, `sha256sum`, `jq`, `kubectl`, and
 `kubeseal`):
 
 ```sh
 umask 077
-export OLLAMA_API_KEY="$(openssl rand -hex 32)"
+OLLAMA_API_KEY="$(openssl rand -hex 32)"
 TOKEN_HASH="$(printf '%s' "$OLLAMA_API_KEY" | sha256sum | cut -d ' ' -f1)"
 EXPIRES="$(date -u -d '+90 days' '+%Y-%m-%dT%H:%M:%SZ')"
 TOKEN_FILE="$(mktemp)"
@@ -53,8 +54,10 @@ kubectl create secret generic ollama-api-tokens --namespace auth \
 ```
 
 Add the resulting SealedSecret to `kustomization.yaml`, commit it, and deliver
-`OLLAMA_API_KEY` to the laptop via the local secret manager (for example,
-`pass`, `sops`, or a protected shell environment). The auth-gate accepts token
+the plaintext token to the laptop via its local secret manager. For OpenCode,
+store it as the Ollama provider's `options.apiKey` in
+`~/.config/opencode/opencode.json` and keep that file at mode `0600`. The
+auth-gate accepts token
 updates through the mounted Secret; Kubernetes volume updates are read on each
 request. Revoke a token by removing its hash from the JSON, resealing, and
 reconciling. Use separate token IDs/hashes per laptop or service for individual
