@@ -8,28 +8,27 @@ redirect. The pod requests all three Titan V GPUs and uses `Recreate`, because a
 rolling replacement could not schedule while the old pod held every GPU. Ollama
 cloud features are disabled so requests remain local.
 
-Ollama is used here for heterogeneous, intermittent homelab inference with
-dynamic model residency. Reconsider vLLM or SGLang if sustained throughput,
-large concurrency, or production serving features become dominant. Ollama
-currently owns all three GPUs and Kubernetes GPU sharing is intentionally not
-configured. If another workload needs direct GPU allocation, revisit that
-ownership model rather than bypassing scheduler accounting.
+Ollama is used here for heterogeneous homelab inference. The Qwen 128K profile
+is preloaded and pinned in VRAM to avoid cold-start model loads. Reconsider vLLM
+or SGLang if sustained throughput, large concurrency, or production serving
+features become dominant. Ollama currently owns all three GPUs and Kubernetes
+GPU sharing is intentionally not configured. If another workload needs direct
+GPU allocation, revisit that ownership model rather than bypassing scheduler
+accounting.
 
 ## Versions and models
 
 - Ollama 0.40.19, linux/amd64 image digest
   `sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4`
-- `qwen3.8:27b`: general + agentic coding model.
-- `inkling-2-mini`: Thinking Machines' looped MoE model.
+- `qwen3.8-27b-128k`: general + agentic coding model, pinned in VRAM.
 - `qwen3-embedding:0.6b`: used by Markdown Vault MCP.
 
-The model sidecar deletes retired `qwen3.6:35b-a3b`, `qwen3.5:9b`, and
-`phi4-mini-reasoning:3.8b` blobs before pulling the required list, then gates pod
-readiness until all required models are available. The approximate Ollama
-library sizes total about 38 GiB for these models, leaving roughly 2 GiB in the
-40 GiB claim. Check PVC usage after the pull; expand the claim if actual blob
-sizes or future models exhaust that margin. `/root/.ollama` is backed by the
-`ollama-models-zfs` OpenEBS ZFS PVC (not a direct hostPath).
+The model sidecar deletes retired models, including Inkling and its 64K alias,
+before pulling the required list. It then creates and preloads the Qwen alias
+before marking the pod ready. The model files total about 17 GiB; the 40 GiB
+claim retains space for future models. Check PVC usage after pulls. The aliases
+share base model blobs. `/root/.ollama` is backed by the `ollama-models-zfs`
+OpenEBS ZFS PVC (not a direct hostPath).
 
 ## Laptop access from OpenCode
 
@@ -41,34 +40,48 @@ stored as a SHA-256 hash in the optional Kubernetes Secret
 process. See [auth README](../auth/README.md#ollama-api-token-bootstrap) for
 minting and sealing instructions.
 
-Merge this provider configuration into the existing global OpenCode config
-(`~/.config/opencode/opencode.json` on this laptop), preserving its other
-settings:
+The existing global OpenCode config (`~/.config/opencode/opencode.json` on this
+laptop) uses the v1 schema. Its provider entry is:
 
 ```jsonc
 {
-  "$schema": "https://opencode.ai/config.json",
-  "providers": {
+  "provider": {
     "ollama": {
-      "settings": {
+      "name": "Ollama",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
         "baseURL": "https://ollama.thejeffer.net/v1",
-        "apiKey": "{env:OLLAMA_API_KEY}"
+        "apiKey": "<PAT stored in local OpenCode config>"
+      },
+      "models": {
+        "qwen3.8-27b-128k": {
+          "name": "Qwen3.8 27B (128K)",
+          "limit": { "context": 131072, "output": 1024 },
+          "tool_call": true
+        }
       }
     }
   }
 }
 ```
 
-The PAT is in `~/.config/opencode/ollama-api-key` with mode `0600`. Launch
-OpenCode with it in the process environment:
+Store the PAT directly in `options.apiKey` in
+`~/.config/opencode/opencode.json`. Keep that file private (mode `0600`); do not
+commit the PAT or place it in a shell environment variable. The config example
+above uses a placeholder, not a working credential.
+
+OpenCode uses Ollama's `/api/tags` and `/api/show` endpoints for model discovery.
+The embedding model remains available through Ollama's API but does not appear
+as a chat model in OpenCode. The Qwen alias sets Ollama's context and
+`num_batch` defaults because OpenAI-compatible requests cannot set `num_ctx`.
+OpenCode should use the Qwen 128K alias; its model limit is 131,072 tokens and
+the output limit is 1,024 tokens. The generic `OLLAMA_CONTEXT_LENGTH=12288`
+remains a fallback for raw, unprofiled model names; the Qwen alias overrides it
+with its tested context and batch configuration.
 
 ```sh
-OLLAMA_API_KEY="$(< ~/.config/opencode/ollama-api-key)" opencode
+opencode run --model ollama/qwen3.8-27b-128k "Your prompt"
 ```
-
-OpenCode discovers completion models via Ollama's `/api/tags` and `/api/show`
-endpoints. The embedding model remains available through Ollama's API but does
-not appear as a chat model in OpenCode.
 
 The node actually has about 48 GiB RAM, rather than the approximately 128 GiB
 assumed by the initial specification, so the pod is limited to 32 GiB. The
@@ -76,13 +89,20 @@ assumed by the initial specification, so the pod is limited to 32 GiB. The
 watch physical free space on the ZFS pool.
 
 The host GPUs are Volta (compute capability 7.0). Ollama selects the CUDA 12
-runner; there is no FlashAttention path for this architecture, and Inkling's
-low-bit weights do not use native NVFP4 acceleration on these GPUs. Benchmark
-claims from newer GPUs should not be assumed to match local throughput. A 16K
-or larger Inkling request runs out of VRAM on the Titan Vs, so the shared
-`OLLAMA_CONTEXT_LENGTH` default is 12K for the OpenAI-compatible laptop path.
-Qwen and Inkling weights also cannot both remain resident across 35 GiB of
-VRAM; Ollama evicts/reloads them with the configured five-minute keep-alive.
+runner; Inkling's main model did not get a FlashAttention path on this multi-GPU
+layout, while Qwen does. Benchmark claims from newer GPUs should not be assumed
+to match local throughput. The chosen Qwen profile was measured with a 13K
+prompt on all three TITAN Vs:
+
+- Qwen3.8 at 128K with `num_batch=128` processed 13,217 prompt tokens at
+  248 tokens/s and generated at 50 tokens/s. Raising it to 256K and reducing
+  to `num_batch=32` reduced prompt throughput to about 37 tokens/s, so 128K is
+  the better coding profile.
+
+The base Qwen metadata advertises 262,144 tokens; that is the model limit, not
+the runtime setting on this host. The Qwen 128K alias is configured with an
+infinite keep-alive and is loaded by the model sidecar before it marks the pod
+ready.
 
 ## GPU and observability
 
@@ -122,11 +142,11 @@ kubectl -n ai exec deployment/ollama -c model-bootstrap -- \
 # Pull an additional model into the persistent store.
 kubectl -n ai exec deployment/ollama -c ollama -- ollama pull MODEL:TAG
 
-# Explicitly unload a model. Normal idle unloading uses OLLAMA_KEEP_ALIVE=5m.
+# Explicitly unload the pinned Qwen model if VRAM needs to be reclaimed.
 kubectl -n ai exec deployment/ollama -c model-bootstrap -- \
   curl -fsS -X POST http://127.0.0.1:11434/api/generate \
   -H 'Content-Type: application/json' \
-  -d '{"model":"MODEL:TAG","keep_alive":0}'
+  -d '{"model":"qwen3.8-27b-128k","keep_alive":0}'
 
 # Logs and GPU telemetry
 kubectl -n ai logs deployment/ollama -c ollama
@@ -165,9 +185,8 @@ provide that stable FHS symlink to the Nix-store binary before registration.
   CPU/FastEmbed run. The client currently hardcodes batches of four; DCGM
   showed one Titan V at 100% and about 6.2 GiB during the rebuild. FTS,
   semantic, and hybrid searches all returned results afterward.
-- This validation record predates the current model list. Re-run cold-load,
-  generation, and embedding measurements after the Inkling rollout; do not use
-  the historical Qwen/Phi numbers as current performance guarantees.
+- This validation record predates the current model list; do not use historical
+  Qwen/Phi numbers as current performance guarantees.
 - A pod-template rollout completed in 53 seconds. Deployment events showed
   the old replica scaled to zero before the new pod was created, so the
   all-GPU allocation did not deadlock. The replacement found 11 existing
