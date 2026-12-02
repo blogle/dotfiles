@@ -36,7 +36,7 @@ spec:
             - name: OLLAMA_HOST
               value: 0.0.0.0:11434
             - name: OLLAMA_KEEP_ALIVE
-              value: 5m
+              value: "-1"
             - name: OLLAMA_SCHED_SPREAD
               value: "false"
             - name: OLLAMA_MAX_LOADED_MODELS
@@ -98,7 +98,7 @@ spec:
               endpoint=http://127.0.0.1:11434
               until curl -fsS "$endpoint/api/version" >/dev/null; do sleep 2; done
               # Remove retired blobs before pulling replacements into the 40 GiB claim.
-              for old_model in qwen3.6:35b-a3b qwen3.5:9b phi4-mini-reasoning:3.8b; do
+              for old_model in qwen3.6:35b-a3b qwen3.5:9b phi4-mini-reasoning:3.8b inkling-2-mini:latest inkling-2-mini-64k:latest; do
                 models=$(curl -fsS "$endpoint/api/tags")
                 case "$models" in
                   *"\"name\":\"${old_model}\""*)
@@ -109,12 +109,22 @@ spec:
                     ;;
                 esac
               done
-              for model in qwen3.8:27b inkling-2-mini qwen3-embedding:0.6b; do
+              for model in qwen3.8:27b qwen3-embedding:0.6b; do
                 echo "ensuring model ${model}"
                 curl -fsS --no-progress-meter -X POST "$endpoint/api/pull" \
                   -H 'Content-Type: application/json' \
                   -d "{\"name\":\"${model}\",\"stream\":false}" >/dev/null
               done
+              # OpenAI-compatible requests cannot pass num_ctx. Create the
+              # tested Qwen profile and preload it before marking this sidecar ready.
+              echo "creating Qwen 128K profile"
+              curl -fsS --no-progress-meter -X POST "$endpoint/api/create" \
+                -H 'Content-Type: application/json' \
+                -d '{"model":"qwen3.8-27b-128k","from":"qwen3.8:27b","parameters":{"num_ctx":131072,"num_batch":128},"stream":false}' >/dev/null
+              echo "preloading Qwen 128K profile into VRAM"
+              curl -fsS --no-progress-meter --max-time 900 -X POST "$endpoint/api/chat" \
+                -H 'Content-Type: application/json' \
+                -d '{"model":"qwen3.8-27b-128k","messages":[],"stream":false,"keep_alive":-1}' >/dev/null
               touch /bootstrap/ready
               echo "required models are present"
               exec sleep infinity
