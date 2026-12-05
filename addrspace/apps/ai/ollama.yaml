@@ -30,7 +30,7 @@ spec:
                       - nandstorm
       containers:
         - name: ollama
-          image: docker.io/ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+          image: docker.io/ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
           imagePullPolicy: IfNotPresent
           env:
             - name: OLLAMA_HOST
@@ -89,7 +89,7 @@ spec:
             - name: models
               mountPath: /root/.ollama
         - name: model-bootstrap
-          image: docker.io/curlimages/curl:8.23.0@sha256:ed154ad601683a2a85f8634398a6fbefd64d624df7b8432bbad512f8b8bfbf93
+          image: docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff7f07b87990bcd832588a1a75
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
