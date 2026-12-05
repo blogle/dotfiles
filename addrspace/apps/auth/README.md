@@ -14,57 +14,56 @@ identity provider.
   required scope checks) or per-client opaque bearer tokens whose SHA-256
   hashes are held in Kubernetes Secrets. API failures are JSON 401/403
   responses, never browser login redirects.
-- Phase 1 attaches `auth-api` to Ollama's `/api` and `/v1` routes. The current
-  laptop/OpenCode flow uses a scoped opaque PAT. Pocket ID M2M clients and
-  federated Kubernetes service-account credentials are reserved for later
-  service-to-service adoption.
+- `auth-api` protects the Trellis image-to-3D API at
+  `https://trellis.thejeffer.net`. The laptop uses an opaque PAT; the same
+  service also accepts Pocket ID JWTs with the Trellis audience and scope.
 
 The auth-gate implementation is mounted from `auth-gate.js` into the pinned
-Node runtime image. It only authorizes the explicitly allowlisted Ollama API
-paths and `ollama:invoke` scope; model pull, delete, create, and push endpoints
-are intentionally not exposed through the external Ingress. Its token Secret
-is optional at pod startup so Pocket ID JWT validation remains available before
-the first PAT is provisioned.
+Node runtime image. It only allows `GET /health` and `POST /generate`, and
+requires the `trellis:generate` scope for either route. No Ollama endpoints or
+other methods/paths are exposed. Its token Secret is optional at pod startup;
+Pocket ID JWT validation remains available without an opaque PAT Secret.
 
-### Ollama API token bootstrap
+### Trellis API key
 
-Generate a distinct high-entropy token per client and store only its SHA-256
-hash in `auth/ollama-api-tokens`. Keep the plaintext in the client's local
-secret store/environment; never commit it. Example bootstrap from a trusted
-operator shell (requires `openssl`, `sha256sum`, `jq`, `kubectl`, and
-`kubeseal`):
+The existing laptop key was migrated without changing its plaintext value.
+Only its SHA-256 hash is stored in the `auth/trellis-api-tokens` Secret, now
+with the `trellis:generate` scope. Keep the plaintext in the laptop's local
+secret store; never commit it. The current key may be moved from
+`~/.config/opencode/ollama-api-key` to `~/.config/opencode/trellis-api-key`
+without rotating it.
+
+To provision an additional client, generate a distinct high-entropy token and
+store only its SHA-256 hash in `auth/trellis-api-tokens`:
 
 ```sh
 umask 077
-export OLLAMA_API_KEY="$(openssl rand -hex 32)"
-TOKEN_HASH="$(printf '%s' "$OLLAMA_API_KEY" | sha256sum | cut -d ' ' -f1)"
+export TRELLIS_API_KEY="$(openssl rand -hex 32)"
+TOKEN_HASH="$(printf '%s' "$TRELLIS_API_KEY" | sha256sum | cut -d ' ' -f1)"
 EXPIRES="$(date -u -d '+90 days' '+%Y-%m-%dT%H:%M:%SZ')"
 TOKEN_FILE="$(mktemp)"
 trap 'rm -f "$TOKEN_FILE"' EXIT
 jq -n --arg hash "$TOKEN_HASH" --arg expires "$EXPIRES" \
-  '{tokens:[{id:"laptop-opencode",subject:"ogle",name:"laptop-opencode",sha256:$hash,scopes:["ollama:invoke"],expires:$expires}]}' \
+  '{tokens:[{id:"trellis-laptop",subject:"ogle",name:"trellis-laptop",sha256:$hash,scopes:["trellis:generate"],expires:$expires}]}' \
   > "$TOKEN_FILE"
-kubectl create secret generic ollama-api-tokens --namespace auth \
+kubectl create secret generic trellis-api-tokens --namespace auth \
   --from-file=tokens.json="$TOKEN_FILE" --dry-run=client -o yaml \
   | kubeseal --format yaml \
       --controller-name sealed-secrets-controller \
       --controller-namespace kube-system \
-  > addrspace/apps/auth/ollama-api-tokens.sealed.yaml
+  > addrspace/apps/auth/trellis-api-tokens.sealed.yaml
 ```
 
 Add the resulting SealedSecret to `kustomization.yaml`, commit it, and deliver
-`OLLAMA_API_KEY` to the laptop via the local secret manager (for example,
-`pass`, `sops`, or a protected shell environment). The auth-gate accepts token
-updates through the mounted Secret; Kubernetes volume updates are read on each
-request. Revoke a token by removing its hash from the JSON, resealing, and
-reconciling. Use separate token IDs/hashes per laptop or service for individual
-revocation and audit attribution.
+`TRELLIS_API_KEY` through the local secret manager (for example, `pass`, `sops`,
+or a protected shell environment). The auth-gate reads the mounted Secret for
+each request. Revoke a token by removing its hash from the JSON, resealing, and
+reconciling. Use separate IDs/hashes per client for individual revocation and
+audit attribution.
 
-Pocket ID JWTs use an API resource audience of
-`https://ollama.thejeffer.net` and must carry `ollama:invoke`. Registering those
-API resources and clients in Pocket ID remains a manual/bootstrap operation in
-this phase; the laptop uses PAT auth because OpenCode custom Ollama providers
-send a static bearer API key.
+Pocket ID JWTs use audience `https://trellis.thejeffer.net` and must carry
+`trellis:generate`. The laptop PAT uses the same `Authorization: Bearer` header.
+It is not a browser SSO cookie.
 
 ## Manual Bootstrap Before Apply
 

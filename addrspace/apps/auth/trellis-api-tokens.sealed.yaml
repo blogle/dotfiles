@@ -1,0 +1,13 @@
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: trellis-api-tokens
+  namespace: auth
+spec:
+  encryptedData:
+    tokens.json: AgAuB2EX4KdCHcLxfoDbeiVGlTeNdJ6IJswqPhNiyQ/x0iLMV0JlOMQJvrSDjfs9KHGFvEnf6ATAYcUqOsRu/EQ/ozWrDeEJ1ZMNLxo1tQmLkcmweHFo9latk2+UQaOT4KpXqnEDIEhuOo6D+F7hBTo8oxEwt/MNCFkzyPEHagC4aaYWUxVy6ZvCbxINawBv7MFZ2/5IOzrQZ9TSXOio1JIx+j+GmhOV5gCrvDq7CbywHWZ9a0yNwON+KZ9SRJfOPCNHutIKFGU1pZRG1LAnI0rUqq6mONiGfuGWuwHX59bauTUPDhkRoAQjJO65U7ep7VC/IxGnhZfeGJVIBZEbrNAMqt2abTfZ1f+TNEuUjkpptQe6c2aa2VfyWeVq2CD/nHHApuz2V2nSJd3K9BfPXSB24c5QIIE25fDgZLC9ZKDKhPd+vfU9PFs/DTyLAEAc+g02Vk2JrlUHY9d76iurAC1oS8U16jFJUyP6zPNmumjdYxA75/+9QfCpU1ZwJEfLj3WLmIdA/Ow725LDYCCfnjTz7WcnLsFPv7/GFsdAov+AEt753HSjjA7IgxSlhtbLM6K4ZNEzY05DVlgHcP+RAPqCCC+swHF2lBmmrRTc828ZkIbqijhIb8HO65nls6Uifz1SRi4UQE6uEswBJ+pAs/SO6DTVHYTZAhmRTdvUkNT4C6p9lu6FzR+PjM/+i391f3OKnzZdyhtYekTOxLIt2g/sbZ+sm6oHHBFGqsSe7FJhiZ1094vhn7A6UP1QY/0wd3Ur052uPd/vFLo0dlDbn0zjr9lnXq6XE1JZKf+HHmfUwoeKflqyfq+vlH0/SrgIS+xVGsYW04wPq6h9rez16QfbP3ok58Ro29i+g2MEq0WXFSJaqP4q4SDPqWputl7Vtxq0WrCuTvzwwrTeOW6iDDY6GjKSfzDLMxZI5lnc+X33FwJWQo/oeRBOHAqoBiHWGnpDteWPBKN897cucg23s+AHiqewPvSlUV0GUZpYjoTTCYAfuAevS88ibgk3VRhUUGTgnxdoVPPRv2RSHy7uE3sY8/dDuEnKHwGQLB6eqLgqS/PRBGeJjuvTs4apsz8ySu9WeLqrFhJErWex9Q==
+  template:
+    metadata:
+      name: trellis-api-tokens
+      namespace: auth

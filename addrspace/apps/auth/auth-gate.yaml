@@ -35,7 +35,7 @@ spec:
             - name: POCKET_ID_ISSUER
               value: https://id.thejeffer.net
             - name: JWT_AUDIENCE
-              value: https://ollama.thejeffer.net
+              value: https://trellis.thejeffer.net
             - name: TOKENS_FILE
               value: /run/tokens/tokens.json
           ports:
@@ -85,7 +85,7 @@ spec:
             defaultMode: 0444
         - name: tokens
           secret:
-            secretName: ollama-api-tokens
+            secretName: trellis-api-tokens
             optional: true
             defaultMode: 0440
 ---

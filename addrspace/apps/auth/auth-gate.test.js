@@ -8,7 +8,7 @@ const path = require('node:path');
 const { after, before, test } = require('node:test');
 
 const issuer = 'https://id.example.test';
-const audience = 'https://ollama.thejeffer.net';
+const audience = 'https://trellis.thejeffer.net';
 const token = 'a-test-token-that-is-not-a-credential';
 const tokenFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'auth-gate-test-')), 'tokens.json');
 fs.writeFileSync(tokenFile, JSON.stringify({
@@ -17,7 +17,7 @@ fs.writeFileSync(tokenFile, JSON.stringify({
     subject: 'test-user',
     name: 'test client',
     sha256: crypto.createHash('sha256').update(token).digest('hex'),
-    scopes: ['ollama:invoke'],
+    scopes: ['trellis:generate'],
     expires: '2099-01-01T00:00:00Z',
   }],
 }));
@@ -39,7 +39,7 @@ function makeJwt(claimOverrides = {}, headerOverrides = {}) {
     iss: issuer,
     aud: audience,
     sub: 'client-opencode',
-    scope: 'ollama:invoke',
+    scope: 'trellis:generate',
     exp: Math.floor(Date.now() / 1000) + 300,
     ...claimOverrides,
   });
@@ -67,37 +67,49 @@ after(async () => {
   fs.rmSync(path.dirname(tokenFile), { recursive: true, force: true });
 });
 
-test('accepts a scoped, unexpired opaque token and returns identity headers', async () => {
+test('accepts a scoped, unexpired opaque token for Trellis generation', async () => {
   const response = await fetch(`${baseUrl}/auth`, {
     headers: {
       authorization: `Bearer ${token}`,
       'x-forwarded-method': 'POST',
-      'x-forwarded-uri': '/v1/chat/completions',
+      'x-forwarded-uri': '/generate',
     },
   });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('remote-user'), 'test-user');
+  assert.equal(verifyPat(token, 'ollama:invoke'), null);
 });
 
-test('requires a bearer token and rejects unknown or disallowed routes', async () => {
-  const headers = { 'x-forwarded-method': 'POST', 'x-forwarded-uri': '/v1/chat/completions' };
+test('authorizes health and rejects Ollama and unknown routes', async () => {
+  const headers = { 'x-forwarded-method': 'GET', 'x-forwarded-uri': '/health' };
+  assert.equal((await fetch(`${baseUrl}/auth`, {
+    headers: { ...headers, authorization: `Bearer ${token}` },
+  })).status, 200);
+  assert.equal((await fetch(`${baseUrl}/auth`, {
+    headers: { ...headers, 'x-forwarded-uri': '/api/version', authorization: `Bearer ${token}` },
+  })).status, 403);
+  assert.equal((await fetch(`${baseUrl}/auth`, {
+    headers: { ...headers, 'x-forwarded-method': 'POST', 'x-forwarded-uri': '/generate', authorization: `Bearer ${token}` },
+  })).status, 200);
+  assert.equal((await fetch(`${baseUrl}/auth`, {
+    headers: { ...headers, 'x-forwarded-method': 'POST', 'x-forwarded-uri': '/generate', authorization: 'Bearer wrong' },
+  })).status, 401);
   assert.equal((await fetch(`${baseUrl}/auth`, { headers })).status, 401);
-  assert.equal((await fetch(`${baseUrl}/auth`, { headers: { ...headers, authorization: 'Bearer wrong' } })).status, 401);
   assert.equal((await fetch(`${baseUrl}/auth`, {
     headers: { ...headers, authorization: `Bearer ${token}`, 'x-forwarded-uri': '/api/delete' },
   })).status, 403);
 });
 
-test('validates Pocket ID JWT signature, issuer, audience, expiry, and scope', async () => {
+test('validates Pocket ID JWT signature, issuer, audience, expiry, and Trellis scope', async () => {
   const validJwt = makeJwt();
-  const valid = await verifyJwt(validJwt, 'ollama:invoke');
+  const valid = await verifyJwt(validJwt, 'trellis:generate');
   const invalidSignature = validJwt.split('.');
   invalidSignature[2] = `${invalidSignature[2][0] === 'A' ? 'B' : 'A'}${invalidSignature[2].slice(1)}`;
   assert.equal(valid.user, 'client-opencode');
-  assert.equal(await verifyJwt(makeJwt({ aud: 'https://wrong.example' }), 'ollama:invoke'), null);
-  assert.equal(await verifyJwt(makeJwt({ exp: Math.floor(Date.now() / 1000) - 1 }), 'ollama:invoke'), null);
-  assert.equal(await verifyJwt(makeJwt({ scope: 'ollama:read' }), 'ollama:invoke'), null);
-  assert.equal(await verifyJwt(makeJwt({ iss: 'https://wrong.example' }), 'ollama:invoke'), null);
-  assert.equal(await verifyJwt(makeJwt({}, { typ: 'JWT' }), 'ollama:invoke'), null);
-  assert.equal(await verifyJwt(invalidSignature.join('.'), 'ollama:invoke'), null);
+  assert.equal(await verifyJwt(makeJwt({ aud: 'https://wrong.example' }), 'trellis:generate'), null);
+  assert.equal(await verifyJwt(makeJwt({ exp: Math.floor(Date.now() / 1000) - 1 }), 'trellis:generate'), null);
+  assert.equal(await verifyJwt(makeJwt({ scope: 'ollama:invoke' }), 'trellis:generate'), null);
+  assert.equal(await verifyJwt(makeJwt({ iss: 'https://wrong.example' }), 'trellis:generate'), null);
+  assert.equal(await verifyJwt(makeJwt({}, { typ: 'JWT' }), 'trellis:generate'), null);
+  assert.equal(await verifyJwt(invalidSignature.join('.'), 'trellis:generate'), null);
 });

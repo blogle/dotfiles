@@ -6,22 +6,12 @@ const http = require('node:http');
 
 const port = Number(process.env.PORT || 8080);
 const issuer = (process.env.POCKET_ID_ISSUER || 'https://id.thejeffer.net').replace(/\/$/, '');
-const audience = process.env.JWT_AUDIENCE || 'https://ollama.thejeffer.net';
+const audience = process.env.JWT_AUDIENCE || 'https://trellis.thejeffer.net';
 const tokensFile = process.env.TOKENS_FILE || '/run/tokens/tokens.json';
 const jwksTtlMs = Number(process.env.JWKS_CACHE_SECONDS || 900) * 1000;
 const allowedPaths = new Map([
-  ['GET /api/version', 'ollama:invoke'],
-  ['GET /api/tags', 'ollama:invoke'],
-  ['POST /api/show', 'ollama:invoke'],
-  ['GET /api/ps', 'ollama:invoke'],
-  ['POST /api/chat', 'ollama:invoke'],
-  ['POST /api/generate', 'ollama:invoke'],
-  ['POST /api/embed', 'ollama:invoke'],
-  ['POST /api/embeddings', 'ollama:invoke'],
-  ['GET /v1/models', 'ollama:invoke'],
-  ['POST /v1/chat/completions', 'ollama:invoke'],
-  ['POST /v1/completions', 'ollama:invoke'],
-  ['POST /v1/embeddings', 'ollama:invoke'],
+  ['GET /health', 'trellis:generate'],
+  ['POST /generate', 'trellis:generate'],
 ]);
 
 let jwksCache = { expiresAt: 0, refreshedAt: 0, keys: [] };
@@ -209,10 +199,10 @@ const server = http.createServer(async (req, res) => {
 
   const authorization = req.headers.authorization;
   if (typeof authorization !== 'string' || hasDuplicateAuthorization(req)) {
-    return json(res, 401, { error: 'bearer token required' }, { 'www-authenticate': 'Bearer realm="ollama"' });
+    return json(res, 401, { error: 'bearer token required' }, { 'www-authenticate': 'Bearer realm="trellis"' });
   }
   const match = /^Bearer ([^\s]+)$/i.exec(authorization);
-  if (!match) return json(res, 401, { error: 'bearer token required' }, { 'www-authenticate': 'Bearer realm="ollama"' });
+  if (!match) return json(res, 401, { error: 'bearer token required' }, { 'www-authenticate': 'Bearer realm="trellis"' });
 
   let identity;
   try {
@@ -224,7 +214,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 503, { error: 'authentication service unavailable' });
   }
   if (!identity) {
-    return json(res, 401, { error: 'invalid or unauthorized bearer token' }, { 'www-authenticate': 'Bearer realm="ollama"' });
+    return json(res, 401, { error: 'invalid or unauthorized bearer token' }, { 'www-authenticate': 'Bearer realm="trellis"' });
   }
 
   res.writeHead(200, {
