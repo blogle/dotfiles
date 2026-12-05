@@ -40,7 +40,7 @@
       inputs.nixpkgs.follows = "sdlc/nixpkgs-latest";
     };
     opencode = {
-      url = "github:anomalyco/opencode/v1.18.35";
+      url = "github:anomalyco/opencode/v2.4.3";
     };
 
     rust-overlay = {
@@ -85,7 +85,13 @@
             });
           };
           home-manager = inputs.hm.packages.${final.system}.home-manager;
-          opencode = inputs.opencode.packages.${final.system}.opencode;
+          opencode = let
+            upstream = inputs.opencode.packages.${final.system}.opencode;
+            # The v2.4.3 node_modules hash is stale for its locked nixpkgs/Bun.
+            nodeModules = upstream.node_modules.overrideAttrs (_: {
+              outputHash = "sha256-IQmeXlaBODwO8oIGeQuQYiSRRKqVwo2P8UpRsYfFhAg=";
+            });
+          in upstream.override { node_modules = nodeModules; };
         })
       ];
 
