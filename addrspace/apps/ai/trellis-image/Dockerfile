@@ -15,6 +15,7 @@ RUN git init /src \
     && git -C /src remote add origin https://github.com/pwilkin/trellis.cpp.git \
     && git -C /src fetch --depth=1 origin "${TRELLIS_COMMIT}" \
     && git -C /src checkout --detach FETCH_HEAD \
+    && test "$(git -C /src rev-parse HEAD)" = "${TRELLIS_COMMIT}" \
     && git -C /src submodule update --init --recursive --depth=1
 
 RUN cmake -S /src -B /build -G Ninja \
@@ -25,12 +26,18 @@ RUN cmake -S /src -B /build -G Ninja \
 
 FROM nvidia/cuda:12.9.1-runtime-ubuntu24.04@sha256:1287141d283b8f06f45681b56a48a85791398c615888b1f96bfb9fc981392d98
 
+ARG TRELLIS_COMMIT=7c600c64b547fddb989c66df0b1cb045add788ed
+
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /build/trellis-server /usr/local/bin/trellis-server
 COPY --from=build /build/libggml*.so* /usr/local/lib/
+
+LABEL org.opencontainers.image.source="https://github.com/blogle/dotfiles" \
+      org.opencontainers.image.documentation="https://github.com/pwilkin/trellis.cpp" \
+      org.opencontainers.image.revision="${TRELLIS_COMMIT}"
 
 ENV LD_LIBRARY_PATH=/usr/local/lib:/usr/local/cuda/lib64:/run/opengl-driver/lib
 ENTRYPOINT ["/usr/local/bin/trellis-server"]

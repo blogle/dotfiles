@@ -45,7 +45,7 @@ All documented upstream routes are exposed through the authenticated ingress:
 | `GET /capabilities` | JSON feature flags, including `{"multiview":true}`. |
 | `POST /generate` | Synchronous image-to-GLB request. |
 | `POST /refine` | Synchronous mesh refinement request. |
-| `POST /jobs` | Enqueue a generate/refine task; returns `202` with job ID/status/position. |
+| `POST /jobs` | Enqueue a generate/refine task; `task=refine` selects refinement; returns `202` with job ID/status/position. Invalid fields return `400` immediately. |
 | `GET /jobs/{id}` | Read job status. |
 | `GET /jobs/{id}/result` | Download completed GLB; returns `409` while queued/running. |
 | `DELETE /jobs/{id}` | Cancel a queued job or free a finished job; returns `409` while running. |
@@ -53,6 +53,14 @@ All documented upstream routes are exposed through the authenticated ingress:
 Every data route requires the `trellis:generate` bearer-token scope. CORS
 `OPTIONS` preflight is unauthenticated only for the listed paths. Unknown paths
 and unsupported method/path combinations are rejected by the auth gate.
+
+Inspect the live capability flags with:
+
+```sh
+curl --fail --show-error \
+  -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+  https://trellis.thejeffer.net/capabilities
+```
 
 ### Generate and refine fields
 
@@ -70,8 +78,10 @@ fields include:
   image; optional `elevations`, `blend_temp`, `front_axis`, and `yaw_offset`
 - Refinement: `refine_coords` (`auto`, `encoder`, or `voxel`) and
   `restore_transform` (`on` or `off`)
-- Other upstream generation fields include `uv`, `band`, `model`, `atlas`,
-  `webp`, and model-specific controls.
+- Additional deployed TRELLIS controls: `uv` (`xatlas` or `box`), `band`
+  (narrow-band remesh width), `atlas` (texture atlas pixels or `auto`), and
+  `webp` (`on` or `off`). Pixal3D-specific modes are not provisioned because
+  their weights are not present.
 
 Synchronous `/generate` and `/refine` hold the connection open for the full
 generation and can exceed proxy/client timeouts (up to 20 minutes at resolution
@@ -113,8 +123,9 @@ curl --fail --show-error \
   -o object.glb
 ```
 
-The service doesn't retain outputs; save the response locally. The returned
-GLB imports into Blender 4.0+ and can be loaded in Three.js with
+Synchronous responses are not retained; job results are retained for 60 minutes.
+Save outputs locally before that retention expires. The returned GLB imports
+into Blender 4.0+ and can be loaded in Three.js with
 `GLTFLoader`. It uses `EXT_texture_webp`. Single-image generation invents
 unseen surfaces; use multiple references or clean up the result in Blender when
 backside accuracy matters.

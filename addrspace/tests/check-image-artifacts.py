@@ -83,6 +83,8 @@ def main():
         dojo = yaml.safe_load(stream)
     with open("addrspace/apps/ai/trellis.yaml", encoding="utf-8") as stream:
         trellis = list(yaml.safe_load_all(stream))[0]
+    with open("addrspace/apps/ai/trellis-image/Dockerfile", encoding="utf-8") as stream:
+        trellis_dockerfile = stream.read()
 
     base_match = re.search(r"ref=([a-f0-9]{40})$", anvil["resources"][0])
     if not base_match:
@@ -119,7 +121,10 @@ def main():
 
     trellis_containers = trellis["spec"]["template"]["spec"]["containers"]
     trellis_images = [container["image"] for container in trellis_containers if container["name"] == "trellis"]
-    expected_trellis_tag = "upstream-7c600c64b547fddb989c66df0b1cb045add788ed"
+    source_match = re.search(r"^ARG TRELLIS_COMMIT=([a-f0-9]{40})$", trellis_dockerfile, re.MULTILINE)
+    if not source_match:
+        raise RuntimeError("TRELLIS image must build from a full pinned upstream commit SHA")
+    expected_trellis_tag = f"upstream-{source_match.group(1)}"
     if len(trellis_images) != 1 or not re.fullmatch(
         rf"ghcr\.io/blogle/trellis-server:{expected_trellis_tag}@sha256:[a-f0-9]{{64}}",
         trellis_images[0],
