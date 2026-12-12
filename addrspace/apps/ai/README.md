@@ -157,4 +157,11 @@ auth token's existing hash is preserved while its scope is migrated from
   HTTP 200 in 92.85 seconds,
   returned a 5,708,548-byte glTF 2.0 GLB with one mesh, one material, and a
   1024×1024 texture atlas.
+- Pinned-source build smoke-tested on nandstorm in an isolated pod using a
+  copy-on-write clone of the model PVC: `/health` returned `ok`,
+  `/capabilities` reported `multiview: true`, and `/generate` returned a valid
+  4,182,652-byte GLB. An async `/jobs` generation completed in 92.9 seconds;
+  its result endpoint returned a valid 4,726,828-byte GLB and deletion returned
+  `200`. Unknown job IDs returned `404`; invalid generate/refine/job requests
+  returned `400`.
 - DCGM observed 100% GPU utilization during generation.
