@@ -153,7 +153,8 @@ auth token's existing hash is preserved while its scope is migrated from
 
 - Titan V detected by CUDA: compute capability 7.0, 12,050 MiB VRAM.
 - `GET /health`: `ok`.
-- Sample `POST /generate` at resolution 512: HTTP 200 in 92.85 seconds,
+- Previous v0.8.1 deployment baseline, `POST /generate` at resolution 512:
+  HTTP 200 in 92.85 seconds,
   returned a 5,708,548-byte glTF 2.0 GLB with one mesh, one material, and a
   1024×1024 texture atlas.
 - DCGM observed 100% GPU utilization during generation.
