@@ -21,8 +21,8 @@ RUN git init /src \
 RUN cmake -S /src -B /build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DGGML_CUDA=ON \
-      -DCMAKE_CUDA_ARCHITECTURES="60;61;70" \
-    && cmake --build /build --target trellis-server -j2
+      -DCMAKE_CUDA_ARCHITECTURES=70-real \
+    && cmake --build /build --target trellis-server -j6
 
 FROM nvidia/cuda:12.9.1-runtime-ubuntu24.04@sha256:1287141d283b8f06f45681b56a48a85791398c615888b1f96bfb9fc981392d98
 
