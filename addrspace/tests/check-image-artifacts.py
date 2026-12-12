@@ -81,6 +81,8 @@ def main():
         anvil = yaml.safe_load(stream)
     with open("addrspace/apps/dojo/overlays/staging/kustomization.yaml", encoding="utf-8") as stream:
         dojo = yaml.safe_load(stream)
+    with open("addrspace/apps/ai/trellis.yaml", encoding="utf-8") as stream:
+        trellis = list(yaml.safe_load_all(stream))[0]
 
     base_match = re.search(r"ref=([a-f0-9]{40})$", anvil["resources"][0])
     if not base_match:
@@ -115,8 +117,19 @@ def main():
     if dojo_image.get("newTag") != dojo_version or not re.fullmatch(r"sha256:[a-f0-9]{64}", dojo_digest):
         raise RuntimeError("Dojo staging base, semantic image version, and digest must be pinned together")
 
+    trellis_containers = trellis["spec"]["template"]["spec"]["containers"]
+    trellis_images = [container["image"] for container in trellis_containers if container["name"] == "trellis"]
+    expected_trellis_tag = "upstream-7c600c64b547fddb989c66df0b1cb045add788ed"
+    if len(trellis_images) != 1 or not re.fullmatch(
+        rf"ghcr\.io/blogle/trellis-server:{expected_trellis_tag}@sha256:[a-f0-9]{{64}}",
+        trellis_images[0],
+    ):
+        raise RuntimeError("TRELLIS server image must pin the upstream commit tag and immutable digest")
+    trellis_digest = trellis_images[0].split("@", maxsplit=1)[1]
+
     anvil_token = token_for("blogle/anvil")
     dojo_token = token_for("blogle/dojo2")
+    trellis_token = token_for("blogle/trellis-server")
     for image in (
         "ghcr.io/blogle/anvil",
         "ghcr.io/blogle/anvil-sandbox",
@@ -130,6 +143,11 @@ def main():
     version_digest = wait_for_manifest(dojo_repository, dojo_version, dojo_token, dojo_digest)
     wait_for_manifest(dojo_repository, dojo_digest, dojo_token, dojo_digest)
     print(f"Verified ghcr.io/{dojo_repository}:{dojo_version}@{version_digest}")
+
+    trellis_repository = "blogle/trellis-server"
+    trellis_tag_digest = wait_for_manifest(trellis_repository, expected_trellis_tag, trellis_token, trellis_digest)
+    wait_for_manifest(trellis_repository, trellis_digest, trellis_token, trellis_digest)
+    print(f"Verified ghcr.io/{trellis_repository}:{expected_trellis_tag}@{trellis_tag_digest}")
 
 
 if __name__ == "__main__":

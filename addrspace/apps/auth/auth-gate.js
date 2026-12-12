@@ -9,10 +9,23 @@ const issuer = (process.env.POCKET_ID_ISSUER || 'https://id.thejeffer.net').repl
 const audience = process.env.JWT_AUDIENCE || 'https://trellis.thejeffer.net';
 const tokensFile = process.env.TOKENS_FILE || '/run/tokens/tokens.json';
 const jwksTtlMs = Number(process.env.JWKS_CACHE_SECONDS || 900) * 1000;
-const allowedPaths = new Map([
-  ['GET /health', 'trellis:generate'],
-  ['POST /generate', 'trellis:generate'],
-]);
+const allowedRoutes = [
+  ['GET', /^\/health$/, 'trellis:generate'],
+  ['GET', /^\/capabilities$/, 'trellis:generate'],
+  ['POST', /^\/generate$/, 'trellis:generate'],
+  ['POST', /^\/refine$/, 'trellis:generate'],
+  ['POST', /^\/jobs$/, 'trellis:generate'],
+  ['GET', /^\/jobs\/[\w-]+$/, 'trellis:generate'],
+  ['GET', /^\/jobs\/[\w-]+\/result$/, 'trellis:generate'],
+  ['DELETE', /^\/jobs\/[\w-]+$/, 'trellis:generate'],
+  ['OPTIONS', /^\/health$/],
+  ['OPTIONS', /^\/capabilities$/],
+  ['OPTIONS', /^\/generate$/],
+  ['OPTIONS', /^\/refine$/],
+  ['OPTIONS', /^\/jobs$/],
+  ['OPTIONS', /^\/jobs\/[\w-]+$/],
+  ['OPTIONS', /^\/jobs\/[\w-]+\/result$/],
+];
 
 let jwksCache = { expiresAt: 0, refreshedAt: 0, keys: [] };
 
@@ -194,8 +207,13 @@ const server = http.createServer(async (req, res) => {
 
   const method = req.headers['x-forwarded-method'];
   const path = requestPath(req);
-  const requiredScope = allowedPaths.get(`${method} ${path}`);
-  if (!requiredScope) return json(res, 403, { error: 'route is not allowed for this API token' });
+  const route = allowedRoutes.find(([allowedMethod, allowedPath]) => method === allowedMethod && path && allowedPath.test(path));
+  if (!route) return json(res, 403, { error: 'route is not allowed for this API token' });
+  if (method === 'OPTIONS') {
+    res.writeHead(200);
+    return res.end();
+  }
+  const requiredScope = route[2];
 
   const authorization = req.headers.authorization;
   if (typeof authorization !== 'string' || hasDuplicateAuthorization(req)) {

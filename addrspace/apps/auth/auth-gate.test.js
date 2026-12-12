@@ -80,23 +80,76 @@ test('accepts a scoped, unexpired opaque token for Trellis generation', async ()
   assert.equal(verifyPat(token, 'ollama:invoke'), null);
 });
 
-test('authorizes health and rejects Ollama and unknown routes', async () => {
-  const headers = { 'x-forwarded-method': 'GET', 'x-forwarded-uri': '/health' };
+test('authorizes every documented upstream route with the Trellis scope', async () => {
+  const routes = [
+    ['GET', '/health'],
+    ['GET', '/capabilities'],
+    ['POST', '/generate'],
+    ['POST', '/refine'],
+    ['POST', '/jobs'],
+    ['GET', '/jobs/job_123-abc'],
+    ['GET', '/jobs/job_123-abc/result'],
+    ['DELETE', '/jobs/job_123-abc'],
+  ];
+  for (const [method, path] of routes) {
+    const response = await fetch(`${baseUrl}/auth`, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-forwarded-method': method,
+        'x-forwarded-uri': path,
+      },
+    });
+    assert.equal(response.status, 200, `${method} ${path} should be authorized`);
+  }
+});
+
+test('requires credentials on every route and rejects unsupported methods and paths', async () => {
+  const request = (method, path, authorization) => fetch(`${baseUrl}/auth`, {
+    headers: {
+      ...(authorization ? { authorization } : {}),
+      'x-forwarded-method': method,
+      'x-forwarded-uri': path,
+    },
+  });
+  const routes = [
+    ['GET', '/health'],
+    ['GET', '/capabilities'],
+    ['POST', '/generate'],
+    ['POST', '/refine'],
+    ['POST', '/jobs'],
+    ['GET', '/jobs/job_123-abc'],
+    ['GET', '/jobs/job_123-abc/result'],
+    ['DELETE', '/jobs/job_123-abc'],
+  ];
+  for (const [method, path] of routes) {
+    assert.equal((await request(method, path)).status, 401, `${method} ${path} must require a token`);
+    assert.equal((await request(method, path, 'Bearer wrong')).status, 401, `${method} ${path} must reject a bad token`);
+  }
+  assert.equal((await request('PUT', '/generate', `Bearer ${token}`)).status, 403);
+  assert.equal((await request('POST', '/capabilities', `Bearer ${token}`)).status, 403);
+  assert.equal((await request('GET', '/jobs/job_123-abc/cancel', `Bearer ${token}`)).status, 403);
+  assert.equal((await request('GET', '/jobs/job_123-abc/result/extra', `Bearer ${token}`)).status, 403);
+  assert.equal((await request('GET', '/api/version', `Bearer ${token}`)).status, 403);
+});
+
+test('allows unauthenticated CORS preflight only on documented routes', async () => {
   assert.equal((await fetch(`${baseUrl}/auth`, {
-    headers: { ...headers, authorization: `Bearer ${token}` },
+    headers: {
+      'x-forwarded-method': 'OPTIONS',
+      'x-forwarded-uri': '/generate',
+    },
   })).status, 200);
   assert.equal((await fetch(`${baseUrl}/auth`, {
-    headers: { ...headers, 'x-forwarded-uri': '/api/version', authorization: `Bearer ${token}` },
-  })).status, 403);
-  assert.equal((await fetch(`${baseUrl}/auth`, {
-    headers: { ...headers, 'x-forwarded-method': 'POST', 'x-forwarded-uri': '/generate', authorization: `Bearer ${token}` },
+    headers: {
+      'x-forwarded-method': 'OPTIONS',
+      'x-forwarded-uri': '/jobs/job_123-abc/result',
+    },
   })).status, 200);
   assert.equal((await fetch(`${baseUrl}/auth`, {
-    headers: { ...headers, 'x-forwarded-method': 'POST', 'x-forwarded-uri': '/generate', authorization: 'Bearer wrong' },
-  })).status, 401);
-  assert.equal((await fetch(`${baseUrl}/auth`, { headers })).status, 401);
-  assert.equal((await fetch(`${baseUrl}/auth`, {
-    headers: { ...headers, authorization: `Bearer ${token}`, 'x-forwarded-uri': '/api/delete' },
+    headers: {
+      'x-forwarded-method': 'OPTIONS',
+      'x-forwarded-uri': '/undocumented',
+    },
   })).status, 403);
 });
 

@@ -19,10 +19,13 @@ identity provider.
   service also accepts Pocket ID JWTs with the Trellis audience and scope.
 
 The auth-gate implementation is mounted from `auth-gate.js` into the pinned
-Node runtime image. It only allows `GET /health` and `POST /generate`, and
-requires the `trellis:generate` scope for either route. No Ollama endpoints or
-other methods/paths are exposed. Its token Secret is optional at pod startup;
-Pocket ID JWT validation remains available without an opaque PAT Secret.
+Node runtime image. It allows the documented TRELLIS routes (`GET /health`,
+`GET /capabilities`, `POST /generate`, `POST /refine`, `POST /jobs`,
+`GET /jobs/{id}`, `GET /jobs/{id}/result`, and `DELETE /jobs/{id}`), and
+requires `trellis:generate` for each data request. CORS preflight is allowed
+without a token only for those paths; no Ollama endpoints or other API methods
+are exposed. Its token Secret is optional at pod startup; Pocket ID JWT
+validation remains available without an opaque PAT Secret.
 
 ### Trellis API key
 

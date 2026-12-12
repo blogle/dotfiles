@@ -28,7 +28,7 @@ spec:
                     values:
                       - nandstorm
       initContainers:
-        - name: fetch-runtime-and-models
+        - name: fetch-models
           image: alpine:3.22.2@sha256:4b7ce07002c69e8f3d704a9c5d6fd3053be500b7f1c69fc0d80990c2ad8dd412
           imagePullPolicy: IfNotPresent
           command:
@@ -36,12 +36,7 @@ spec:
             - -ec
             - |
               apk add --no-cache curl
-              mkdir -p /trellis/runtime /trellis/models
-              if [ ! -x /trellis/runtime/trellis-server ]; then
-                curl -fL --retry 3 \
-                  https://github.com/pwilkin/trellis.cpp/releases/download/v0.8.1/trellis-cuda12-linux-x64.tar.gz \
-                  | tar -xz -C /trellis/runtime
-              fi
+              mkdir -p /trellis/models
               for model in birefnet dinov3 ss_flow ss_dec \
                 shape_flow_512 shape_flow_1024 shape_dec \
                 tex_flow_512 tex_flow_1024 tex_dec; do
@@ -54,29 +49,6 @@ spec:
                   mv "$file.tmp" "$file"
                 fi
               done
-              chmod +x /trellis/runtime/trellis-server
-          resources:
-            requests:
-              cpu: "100m"
-              memory: 256Mi
-            limits:
-              cpu: "2"
-              memory: 1Gi
-          volumeMounts:
-            - name: data
-              mountPath: /trellis
-        - name: install-runtime-deps
-          image: nvidia/cuda:12.9.1-runtime-ubuntu24.04@sha256:1287141d283b8f06f45681b56a48a85791398c615888b1f96bfb9fc981392d98
-          imagePullPolicy: IfNotPresent
-          command:
-            - /bin/bash
-            - -ec
-            - |
-              if [ ! -s /trellis/runtime/libgomp.so.1 ]; then
-                apt-get update
-                DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgomp1
-                cp -L /usr/lib/x86_64-linux-gnu/libgomp.so.1 /trellis/runtime/libgomp.so.1
-              fi
           resources:
             requests:
               cpu: "100m"
@@ -89,10 +61,8 @@ spec:
               mountPath: /trellis
       containers:
         - name: trellis
-          image: nvidia/cuda:12.9.1-runtime-ubuntu24.04@sha256:1287141d283b8f06f45681b56a48a85791398c615888b1f96bfb9fc981392d98
+          image: ghcr.io/blogle/trellis-server:upstream-7c600c64b547fddb989c66df0b1cb045add788ed
           imagePullPolicy: IfNotPresent
-          command:
-            - /trellis/runtime/trellis-server
           args:
             - --host
             - 0.0.0.0
@@ -104,9 +74,6 @@ spec:
             - "0"
             - --res
             - "512"
-          env:
-            - name: LD_LIBRARY_PATH
-              value: /trellis/runtime:/run/opengl-driver/lib
           ports:
             - name: http
               containerPort: 8080
@@ -174,7 +141,7 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: auth-auth-api@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: auth-auth-api@kubernetescrd,ai-trellis-cors@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:

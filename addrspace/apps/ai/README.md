@@ -1,15 +1,17 @@
 # TRELLIS.2 image-to-3D API
 
-`trellis` runs the `pwilkin/trellis.cpp` v0.8.1 HTTP server on nandstorm. It
-uses one Titan V, the CUDA 12 bundle built for Volta (compute capability 7.0),
-and Q8 GGUF weights from the pinned Hugging Face revision
-`a57397bd3d351599d9729fc144b3f87c3f87d65b`. Model and runtime files live on
-the independent 24 GiB `trellis-data-zfs` retained PVC.
+`trellis` runs `pwilkin/trellis.cpp` from upstream commit
+`7c600c64b547fddb989c66df0b1cb045add788ed`, built with CUDA 12.9 for Pascal
+and Volta GPUs. The immutable server image is built by
+`.github/workflows/trellis-image.yaml`. It uses one Titan V and Q8 GGUF weights
+from the pinned Hugging Face revision
+`a57397bd3d351599d9729fc144b3f87c3f87d65b`. Model files live on the independent
+24 GiB `trellis-data-zfs` retained PVC.
 
 The server defaults to resolution 512 for the Titan V's 12 GiB of VRAM. A
-single image request completed in about 93 seconds in the initial test. This is
-not a throughput guarantee; the API is synchronous and should be called
-serially. Higher resolutions need separate VRAM/quality testing.
+single-image 512 request completed in about 93 seconds in the initial test;
+multi-view, refinement, higher resolutions, or face targets can take longer.
+The worker processes one job at a time.
 
 ## API and authentication
 
@@ -35,13 +37,50 @@ and load it into the request environment without printing it:
 export TRELLIS_API_KEY="$(< ~/.config/opencode/trellis-api-key)"
 ```
 
-`GET /health` returns `ok`. `POST /generate` accepts `multipart/form-data`:
+All documented upstream routes are exposed through the authenticated ingress:
 
-- required `image` file part (PNG or JPEG)
-- optional `resolution` text field (`512`, `1024`, or `1536`)
-- optional `seed` text field
+| Method and path | Contract |
+| --- | --- |
+| `GET /health` | Plain-text `ok`. |
+| `GET /capabilities` | JSON feature flags, including `{"multiview":true}`. |
+| `POST /generate` | Synchronous image-to-GLB request. |
+| `POST /refine` | Synchronous mesh refinement request. |
+| `POST /jobs` | Enqueue a generate/refine task; returns `202` with job ID/status/position. |
+| `GET /jobs/{id}` | Read job status. |
+| `GET /jobs/{id}/result` | Download completed GLB; returns `409` while queued/running. |
+| `DELETE /jobs/{id}` | Cancel a queued job or free a finished job; returns `409` while running. |
 
-It returns a binary GLB (`Content-Type: model/gltf-binary`). Example:
+Every data route requires the `trellis:generate` bearer-token scope. CORS
+`OPTIONS` preflight is unauthenticated only for the listed paths. Unknown paths
+and unsupported method/path combinations are rejected by the auth gate.
+
+### Generate and refine fields
+
+`POST /generate`, `POST /refine`, and `POST /jobs` accept
+`multipart/form-data`. Generation requires an `image` file part. Refinement
+requires a `mesh` part (GLB or OBJ) and one or more `image` parts. Supported
+fields include:
+
+- `seed`
+- `resolution`: `512`, `1024`, or `1536`; default is 512. Per-request values
+  override the deployment's `--res 512` default.
+- `bg_removal`: `threshold` or `birefnet`
+- `faces`: QEM face target `>= 1000` or `auto`
+- Multi-view: repeat the `image` part and provide one `azimuths` value per
+  image; optional `elevations`, `blend_temp`, `front_axis`, and `yaw_offset`
+- Refinement: `refine_coords` (`auto`, `encoder`, or `voxel`) and
+  `restore_transform` (`on` or `off`)
+- Other upstream generation fields include `uv`, `band`, `model`, `atlas`,
+  `webp`, and model-specific controls.
+
+Synchronous `/generate` and `/refine` hold the connection open for the full
+generation and can exceed proxy/client timeouts (up to 20 minutes at resolution
+1024). Prefer `/jobs` for long or remote requests: submit once, poll
+`GET /jobs/{id}`, then fetch the result with `GET /jobs/{id}/result`. Completed
+jobs are retained for 60 minutes. GLB responses use
+`Content-Type: model/gltf-binary`.
+
+Example synchronous request:
 
 ```sh
 curl --fail --show-error --max-time 1800 \
@@ -52,6 +91,28 @@ curl --fail --show-error --max-time 1800 \
   -o object.glb
 ```
 
+Example asynchronous request:
+
+```sh
+job_id="$(
+  curl --fail --show-error \
+    -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+    -F image=@object.png \
+    -F resolution=512 \
+    https://trellis.thejeffer.net/jobs \
+  | jq -r .id
+)"
+
+curl --fail --show-error \
+  -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+  "https://trellis.thejeffer.net/jobs/${job_id}"
+
+curl --fail --show-error \
+  -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+  "https://trellis.thejeffer.net/jobs/${job_id}/result" \
+  -o object.glb
+```
+
 The service doesn't retain outputs; save the response locally. The returned
 GLB imports into Blender 4.0+ and can be loaded in Three.js with
 `GLTFLoader`. It uses `EXT_texture_webp`. Single-image generation invents
@@ -59,7 +120,7 @@ unseen surfaces; use multiple references or clean up the result in Blender when
 backside accuracy matters.
 
 Keep the token out of shell history, source control, and logs. The API gate
-allows only `GET /health` and `POST /generate`; it rejects other paths and
+allows only the upstream routes listed above; it rejects other paths and
 methods. API errors are JSON responses, not browser login redirects.
 
 ## Operations
@@ -67,7 +128,7 @@ methods. API errors are JSON responses, not browser login redirects.
 ```sh
 kubectl -n ai get pods,pvc,svc,ingress
 kubectl -n ai logs deployment/trellis -c trellis
-kubectl -n ai logs deployment/trellis -c fetch-runtime-and-models
+kubectl -n ai logs deployment/trellis -c fetch-models
 kubectl -n ai port-forward service/trellis 8080:8080
 ```
 
