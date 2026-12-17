@@ -221,6 +221,11 @@ Markdown Vault uses `OllamaProvider` at
 existing `/data/state/embeddings/embeddings` path. Hybrid search is the normal
 preferred retrieval mode.
 
+> **Note:** Ollama is deprecated and its manifests are removed
+> ([ai README](../ai/README.md)); this deployment still references the service
+> and needs an embedding-provider migration. Until then hybrid search degrades
+> to FTS/BM25 if the service is absent.
+
 Force a complete vector rebuild and inspect its state from inside the pod:
 
 ```sh
