@@ -180,6 +180,9 @@ jobs:
       - name: Validate immutable application artifacts
         if: steps.changes.outputs.relevant == 'true'
         run: python addrspace/tests/check-image-artifacts.py
+      - name: Run auth gate unit tests
+        if: steps.changes.outputs.relevant == 'true'
+        run: node --test addrspace/apps/auth/auth-gate.test.js
       - name: Enforce static safety invariants
         if: steps.changes.outputs.relevant == 'true'
         run: |

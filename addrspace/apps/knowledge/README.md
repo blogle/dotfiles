@@ -13,6 +13,13 @@ used for deployment.
 
 ## Collectors
 
+> **Hiatus (2026-12):** the Chadlands game is on hiatus, so its feed pipeline is
+> scaled down: `chadlands-collector` is suspended, and `telegram-collector` and
+> `chadlands-validator` run at zero replicas. To resume, set
+> `spec.suspend: false` on the CronJob and `replicas: 1` on both Deployments.
+> `ignis` and `markdown-vault-mcp` remain up; the vault frontends are not
+> game-specific.
+
 `telegram-collector` is a one-replica `Recreate` Deployment. It watches the
 configured Telegram streams and writes to the live vault at
 `The Chadlands/70 Sources/Telegram`, while its SQLite database, Telegram
@@ -77,7 +84,8 @@ message-boundary `.part-NNNN.md` notes. This keeps MCP retrieval bounded while
 preserving the complete raw source outside the indexed vault.
 
 `chadlands-collector` runs every day at 07:00 in `America/Los_Angeles`, so the
-schedule follows Pacific daylight-saving time. It fetches the public Chadlands
+schedule follows Pacific daylight-saving time (currently suspended per the
+hiatus note above). It fetches the public Chadlands
 Codex and map, then writes immutable captures, the latest `current/` copy, and
 `fetches.jsonl` directly under `The Chadlands/70 Sources/Codex Snapshots`. The
 CronJob is pinned to the verified GHCR digest for collector commit
@@ -220,6 +228,12 @@ Markdown Vault uses `OllamaProvider` at
 `qwen3-embedding:0.6b`. FTS/BM25 remains in `index.db`; vectors remain at the
 existing `/data/state/embeddings/embeddings` path. Hybrid search is the normal
 preferred retrieval mode.
+
+> **Note:** Ollama is deprecated and its manifests are removed
+> ([ai README](../ai/README.md)); this deployment still references the service
+> and needs an embedding-provider migration, deferred with the game collectors
+> on hiatus. Until then hybrid search degrades to FTS/BM25 if the service is
+> absent.
 
 Force a complete vector rebuild and inspect its state from inside the pod:
 

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only GHCR checks for the immutable application artifacts in this PR."""
+"""Read-only checks for the immutable application artifacts in this PR.
 
+Anvil and Dojo pin public GHCR images; TRELLIS pins a checksummed binary
+release from the blogle/trellis-builds supply chain.
+"""
+
+import hashlib
 import json
 import re
 import time
@@ -81,6 +86,8 @@ def main():
         anvil = yaml.safe_load(stream)
     with open("addrspace/apps/dojo/overlays/staging/kustomization.yaml", encoding="utf-8") as stream:
         dojo = yaml.safe_load(stream)
+    with open("addrspace/apps/ai/trellis.yaml", encoding="utf-8") as stream:
+        trellis = list(yaml.safe_load_all(stream))[0]
 
     base_match = re.search(r"ref=([a-f0-9]{40})$", anvil["resources"][0])
     if not base_match:
@@ -114,6 +121,53 @@ def main():
     dojo_digest = dojo_image.get("digest", "")
     if dojo_image.get("newTag") != dojo_version or not re.fullmatch(r"sha256:[a-f0-9]{64}", dojo_digest):
         raise RuntimeError("Dojo staging base, semantic image version, and digest must be pinned together")
+
+    trellis_pod = trellis["spec"]["template"]["spec"]
+    runtime_inits = [
+        container for container in trellis_pod.get("initContainers", [])
+        if container.get("name") == "fetch-runtime"
+    ]
+    if len(runtime_inits) != 1 or len(runtime_inits[0].get("command", [])) < 3:
+        raise RuntimeError("TRELLIS must declare one fetch-runtime init container script")
+    runtime_script = runtime_inits[0]["command"][2]
+
+    def pin(pattern, description):
+        match = re.search(pattern, runtime_script, re.MULTILINE)
+        if not match:
+            raise RuntimeError(f"TRELLIS runtime pin must declare {description}")
+        return match.group(1)
+
+    commit = pin(r'^commit="([0-9a-f]{40})"$', "a full upstream commit SHA")
+    asset = pin(r'^asset="([^"]+)"$', "a release asset name")
+    tarball_sha = pin(r'^sha256="([0-9a-f]{64})"$', "the release tarball SHA-256")
+    if not re.search(
+        r'^url="https://github\.com/blogle/trellis-builds/releases/download/upstream-\$\{commit\}/\$\{asset\}"$',
+        runtime_script,
+        re.MULTILINE,
+    ):
+        raise RuntimeError("TRELLIS runtime must come from the blogle/trellis-builds release feed")
+
+    trellis_containers = [container for container in trellis_pod["containers"] if container["name"] == "trellis"]
+    expected_command = f"/trellis/runtime/{commit}/trellis-server"
+    if len(trellis_containers) != 1 or trellis_containers[0].get("command") != [expected_command]:
+        raise RuntimeError("TRELLIS server must run the pinned runtime path")
+
+    download_url = (
+        f"https://github.com/blogle/trellis-builds/releases/download/upstream-{commit}/{asset}"
+    )
+    try:
+        with urlopen(download_url, timeout=120) as response:
+            artifact = response.read()
+    except HTTPError as error:
+        raise RuntimeError(
+            f"TRELLIS runtime release asset is missing ({download_url}): HTTP {error.code}"
+        ) from error
+    digest = hashlib.sha256(artifact).hexdigest()
+    if digest != tarball_sha:
+        raise RuntimeError(
+            f"TRELLIS runtime asset digest is {digest}, expected pinned {tarball_sha}"
+        )
+    print(f"Verified blogle/trellis-builds upstream-{commit} ({digest})")
 
     anvil_token = token_for("blogle/anvil")
     dojo_token = token_for("blogle/dojo2")
