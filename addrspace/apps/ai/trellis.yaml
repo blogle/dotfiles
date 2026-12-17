@@ -38,7 +38,7 @@ spec:
               commit="7c600c64b547fddb989c66df0b1cb045add788ed"
               asset="trellis-server-linux-x64-cuda12.tar.gz"
               url="https://github.com/blogle/trellis-builds/releases/download/upstream-${commit}/${asset}"
-              sha256="TARBALL_SHA256_PLACEHOLDER"
+              sha256="b037aafdc799864fdb121d2075492d12b1e11c9e0d2890236b59c19c7f42d3f5"
               dir="/trellis/runtime/${commit}"
               if [ ! -x "${dir}/trellis-server" ]; then
                 apk add --no-cache curl
