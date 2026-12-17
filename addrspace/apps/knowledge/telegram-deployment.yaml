@@ -4,7 +4,8 @@ metadata:
   name: telegram-collector
   namespace: knowledge
 spec:
-  replicas: 1
+  # Paused while the Chadlands game is on hiatus.
+  replicas: 0
   strategy:
     type: Recreate
   selector:
