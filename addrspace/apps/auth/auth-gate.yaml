@@ -112,12 +112,9 @@ metadata:
 spec:
   forwardAuth:
     address: http://auth-gate.auth.svc.cluster.local:8080/auth
-    trustForwardHeader: true
+    trustForwardHeader: false
     authRequestHeaders:
       - Authorization
-      - X-Forwarded-Method
-      - X-Forwarded-Uri
-      - X-Forwarded-Host
     authResponseHeaders:
       - Remote-User
       - Remote-Name
