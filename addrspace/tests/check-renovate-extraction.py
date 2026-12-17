@@ -198,7 +198,7 @@ def assert_anvil_accepts_arbitrary_sha_fixture(current_sha):
                 "npx",
                 "--yes",
                 "--package",
-                "renovate",
+                "renovate@44.264.1",
                 "renovate",
                 "--platform=local",
                 "--dry-run=extract",
@@ -457,7 +457,7 @@ def main():
     env = os.environ.copy()
     env["LOG_LEVEL"] = "debug"
     result = subprocess.run(
-        ["npx", "--yes", "--package", "renovate", "renovate", "--platform=local", "--dry-run=extract"],
+        ["npx", "--yes", "--package", "renovate@44.264.1", "renovate", "--platform=local", "--dry-run=extract"],
         cwd=ROOT,
         env=env,
         text=True,
