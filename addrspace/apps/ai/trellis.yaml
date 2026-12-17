@@ -45,7 +45,7 @@ spec:
                 mkdir -p "${dir}"
                 curl -fL --retry 3 "${url}" -o "/tmp/${asset}"
                 echo "${sha256}  /tmp/${asset}" | sha256sum -c -
-                tar -xzf "/tmp/${asset}" -C "${dir}"
+                tar -xzf "/tmp/${asset}" -C "${dir}" --no-same-owner
                 chmod +x "${dir}/trellis-server"
                 rm "/tmp/${asset}"
               fi
@@ -56,6 +56,13 @@ spec:
             limits:
               cpu: "2"
               memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
           volumeMounts:
             - name: data
               mountPath: /trellis
@@ -87,6 +94,13 @@ spec:
             limits:
               cpu: "2"
               memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
           volumeMounts:
             - name: data
               mountPath: /trellis
@@ -124,6 +138,8 @@ spec:
             capabilities:
               drop:
                 - ALL
+            seccompProfile:
+              type: RuntimeDefault
           startupProbe:
             httpGet:
               path: /health
