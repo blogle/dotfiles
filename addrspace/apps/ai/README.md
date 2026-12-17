@@ -1,198 +1,180 @@
-# Shared local inference
+# TRELLIS.2 image-to-3D API
 
-Ollama runs as one replica in the `ai` namespace. In-cluster consumers use
-`http://ollama.ai.svc.cluster.local:11434`; laptop clients use
-`https://ollama.thejeffer.net` through Traefik and the bearer-token
-`auth-api` middleware. The API route is not protected by the browser SSO
-redirect. The pod requests all three Titan V GPUs and uses `Recreate`, because a
-rolling replacement could not schedule while the old pod held every GPU. Ollama
-cloud features are disabled so requests remain local.
+`trellis` runs `pwilkin/trellis.cpp` (MIT) from upstream commit
+`7c600c64b547fddb989c66df0b1cb045add788ed`. The runtime is built by the
+[`blogle/trellis-builds`](https://github.com/blogle/trellis-builds) supply
+chain — never a fork, always a pinned upstream commit — and published as a
+checksummed release asset. The `fetch-runtime` init container downloads that
+pinned release, verifies its SHA-256, and installs it under
+`/trellis/runtime/<commit>/` on the data volume; the stock NVIDIA CUDA
+container runs it. Upgrades are deliberate pin bumps to another
+`upstream-<commit>` release. `fetch-models` downloads the Q8 GGUF weights from
+the pinned Hugging Face revision `a57397bd3d351599d9729fc144b3f87c3f87d65b`.
+Runtime and model files live on the independent 24 GiB `trellis-data-zfs`
+retained PVC.
 
-Ollama is used here for heterogeneous homelab inference. The Qwen 128K profile
-is preloaded and pinned in VRAM to avoid cold-start model loads. Reconsider vLLM
-or SGLang if sustained throughput, large concurrency, or production serving
-features become dominant. Ollama currently owns all three GPUs and Kubernetes
-GPU sharing is intentionally not configured. If another workload needs direct
-GPU allocation, revisit that ownership model rather than bypassing scheduler
-accounting.
+Pass generation options such as resolution from the client; the deployment
+sets no request defaults (the upstream server default applies when a field is
+omitted). A single-image 512 request completed in about 93
+seconds in the initial test; multi-view, refinement, higher resolutions, or
+face targets can take longer. The worker processes one job at a time.
 
-## Versions and models
+## API and authentication
 
-- Ollama 0.40.19, linux/amd64 image digest
-  `sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4`
-- `qwen3.8-27b-128k`: general + agentic coding model, pinned in VRAM.
-- `qwen3-embedding:0.6b`: used by Markdown Vault MCP.
+In-cluster URL:
 
-The model sidecar deletes retired models, including Inkling and its 64K alias,
-before pulling the required list. It then creates and preloads the Qwen alias
-before marking the pod ready. The model files total about 17 GiB; the 40 GiB
-claim retains space for future models. Check PVC usage after pulls. The aliases
-share base model blobs. `/root/.ollama` is backed by the `ollama-models-zfs`
-OpenEBS ZFS PVC (not a direct hostPath).
-
-## Laptop access from OpenCode
-
-Traefik forwards `/api` and `/v1` for `ollama.thejeffer.net` through the
-`auth-api` middleware. The gate requires a bearer token and returns JSON 401s;
-it does not redirect API clients through Pocket ID's browser login. A PAT is
-stored as a SHA-256 hash in the optional Kubernetes Secret
-`auth/ollama-api-tokens`; the plaintext is only for the laptop's OpenCode
-process. See [auth README](../auth/README.md#ollama-api-token-bootstrap) for
-minting and sealing instructions.
-
-The existing global OpenCode config (`~/.config/opencode/opencode.json` on this
-laptop) uses the v1 schema. Its provider entry is:
-
-```jsonc
-{
-  "provider": {
-    "ollama": {
-      "name": "Ollama",
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
-        "baseURL": "https://ollama.thejeffer.net/v1",
-        "apiKey": "<PAT stored in local OpenCode config>"
-      },
-      "models": {
-        "qwen3.8-27b-128k": {
-          "name": "Qwen3.8 27B (128K)",
-          "limit": { "context": 131072, "output": 1024 },
-          "tool_call": true
-        }
-      }
-    }
-  }
-}
+```text
+http://trellis.ai.svc.cluster.local:8080
 ```
 
-Store the PAT directly in `options.apiKey` in
-`~/.config/opencode/opencode.json`. Keep that file private (mode `0600`); do not
-commit the PAT or place it in a shell environment variable. The config example
-above uses a placeholder, not a working credential.
+External URL:
 
-OpenCode uses Ollama's `/api/tags` and `/api/show` endpoints for model discovery.
-The embedding model remains available through Ollama's API but does not appear
-as a chat model in OpenCode. The Qwen alias sets Ollama's context and
-`num_batch` defaults because OpenAI-compatible requests cannot set `num_ctx`.
-OpenCode should use the Qwen 128K alias; its model limit is 131,072 tokens and
-the output limit is 1,024 tokens. The generic `OLLAMA_CONTEXT_LENGTH=12288`
-remains a fallback for raw, unprofiled model names; the Qwen alias overrides it
-with its tested context and batch configuration.
+```text
+https://trellis.thejeffer.net
+```
+
+The external ingress uses Traefik's `auth-api` forward-auth middleware. Send
+the existing Ollama API key as a bearer token; its plaintext is unchanged, but
+the key is now scoped to `trellis:generate` in the `auth/trellis-api-tokens`
+Secret. Store the key in `~/.config/opencode/trellis-api-key` with mode `0600`
+and load it into the request environment without printing it:
 
 ```sh
-opencode run --model ollama/qwen3.8-27b-128k "Your prompt"
+export TRELLIS_API_KEY="$(< ~/.config/opencode/trellis-api-key)"
 ```
 
-The node actually has about 48 GiB RAM, rather than the approximately 128 GiB
-assumed by the initial specification, so the pod is limited to 32 GiB. The
-40 GiB PVC is thin-provisioned on `rpool/safe/kubernetes`; operators must also
-watch physical free space on the ZFS pool.
+All documented upstream routes are exposed through the authenticated ingress:
 
-The host GPUs are Volta (compute capability 7.0). Ollama selects the CUDA 12
-runner; Inkling's main model did not get a FlashAttention path on this multi-GPU
-layout, while Qwen does. Benchmark claims from newer GPUs should not be assumed
-to match local throughput. The chosen Qwen profile was measured with a 13K
-prompt on all three TITAN Vs:
+| Method and path | Contract |
+| --- | --- |
+| `GET /health` | Plain-text `ok`. |
+| `GET /capabilities` | JSON feature flags, including `{"multiview":true}`. |
+| `POST /generate` | Synchronous image-to-GLB request. |
+| `POST /refine` | Synchronous mesh refinement request. |
+| `POST /jobs` | Enqueue a generate/refine task; `task=refine` selects refinement; returns `202` with job ID/status/position. Invalid fields return `400` immediately. |
+| `GET /jobs/{id}` | Read job status. |
+| `GET /jobs/{id}/result` | Download completed GLB; returns `409` while queued/running. |
+| `DELETE /jobs/{id}` | Cancel a queued job or free a finished job; returns `409` while running. |
 
-- Qwen3.8 at 128K with `num_batch=128` processed 13,217 prompt tokens at
-  248 tokens/s and generated at 50 tokens/s. Raising it to 256K and reducing
-  to `num_batch=32` reduced prompt throughput to about 37 tokens/s, so 128K is
-  the better coding profile.
+Every data route requires the `trellis:generate` bearer-token scope. CORS
+`OPTIONS` preflight is unauthenticated only for the listed paths. Unknown paths
+and unsupported method/path combinations are rejected by the auth gate.
 
-The base Qwen metadata advertises 262,144 tokens; that is the model limit, not
-the runtime setting on this host. The Qwen 128K alias is configured with an
-infinite keep-alive and is loaded by the model sidecar before it marks the pod
-ready.
+Inspect the live capability flags with:
 
-## GPU and observability
+```sh
+curl --fail --show-error \
+  -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+  https://trellis.thejeffer.net/capabilities
+```
 
-Titan V is compute capability 7.0. Ollama rejects its CUDA 13 runner for
-that architecture and automatically selects its CUDA 12 runner; startup logs
-must show three `NVIDIA TITAN V` devices using CUDA, not CPU.
+### Generate and refine fields
 
-DCGM Exporter uses the pinned NVIDIA 4.4.2-4.7.1 Ubuntu image at digest
-`sha256:6b5975cdd430d05692c92137bb264938196ee9165e55205a0e31a5e89a9873ee`.
-The newer 4.6.0-4.8.3 distroless image exited during DCGM initialization on this
-NixOS/Volta host; the Ubuntu image was the smallest compatible adjustment.
-ClickStack's OTel collector scrapes `dcgm-exporter` every 15 seconds and the
-GPU metrics are available alongside Kubernetes workload metrics and Ollama pod
-logs. Ollama has no verified native OTLP exporter or documented OTEL env-var
-interface in this deployment, so it remains covered by collector logs and
-Kubernetes/GPU metrics instead of invented application telemetry variables.
-Request-body debug logging is disabled; prompts, responses, and embedding inputs
-are not logged.
+`POST /generate`, `POST /refine`, and `POST /jobs` accept
+`multipart/form-data`. Generation requires an `image` file part. Refinement
+requires a `mesh` part (GLB or OBJ) and one or more `image` parts. Supported
+fields include:
 
-`maravexa/ollama-exporter` was evaluated but rejected for this deployment. It
-is a new, single-maintainer project with low adoption, no signed release/SBOM
-or image provenance, and an internally inconsistent build (`go 1.25.9` versus
-a Go 1.22 Docker build). GPU, pod, health, logs, and `/api/ps` provide sufficient
-initial coverage without making the core service depend on it.
+- `seed`
+- `resolution`: `512`, `1024`, or `1536`. Pass the desired value on each
+  request; if omitted, the upstream server chooses its own default.
+- `bg_removal`: `threshold` or `birefnet`
+- `faces`: QEM face target `>= 1000` or `auto`
+- Multi-view: repeat the `image` part and provide one `azimuths` value per
+  image; optional `elevations`, `blend_temp`, `front_axis`, and `yaw_offset`
+- Refinement: `refine_coords` (`auto`, `encoder`, or `voxel`) and
+  `restore_transform` (`on` or `off`)
+- Additional deployed TRELLIS controls: `uv` (`xatlas` or `box`), `band`
+  (narrow-band remesh width), `atlas` (texture atlas pixels or `auto`), and
+  `webp` (`on` or `off`). Pixal3D-specific modes are not provisioned because
+  their weights are not present.
+
+Synchronous `/generate` and `/refine` hold the connection open for the full
+generation and can exceed proxy/client timeouts (up to 20 minutes at resolution
+1024). Prefer `/jobs` for long or remote requests: submit once, poll
+`GET /jobs/{id}`, then fetch the result with `GET /jobs/{id}/result`. Completed
+jobs are retained for 60 minutes. GLB responses use
+`Content-Type: model/gltf-binary`.
+
+Example synchronous request:
+
+```sh
+curl --fail --show-error --max-time 1800 \
+  -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+  -F image=@object.png \
+  -F resolution=512 \
+  https://trellis.thejeffer.net/generate \
+  -o object.glb
+```
+
+Example asynchronous request:
+
+```sh
+job_id="$(
+  curl --fail --show-error \
+    -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+    -F image=@object.png \
+    -F resolution=512 \
+    https://trellis.thejeffer.net/jobs \
+  | jq -r .id
+)"
+
+curl --fail --show-error \
+  -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+  "https://trellis.thejeffer.net/jobs/${job_id}"
+
+curl --fail --show-error \
+  -H "Authorization: Bearer ${TRELLIS_API_KEY}" \
+  "https://trellis.thejeffer.net/jobs/${job_id}/result" \
+  -o object.glb
+```
+
+Synchronous responses are not retained; job results are retained for 60 minutes.
+Save outputs locally before that retention expires. The returned GLB imports
+into Blender 4.0+ and can be loaded in Three.js with
+`GLTFLoader`. It uses `EXT_texture_webp`. Single-image generation invents
+unseen surfaces; use multiple references or clean up the result in Blender when
+backside accuracy matters.
+
+Keep the token out of shell history, source control, and logs. The API gate
+allows only the upstream routes listed above; it rejects other paths and
+methods. API errors are JSON responses, not browser login redirects.
 
 ## Operations
 
 ```sh
-# API and models
-kubectl -n ai exec deployment/ollama -c model-bootstrap -- \
-  curl -fsS http://127.0.0.1:11434/api/version
-kubectl -n ai exec deployment/ollama -c model-bootstrap -- \
-  curl -fsS http://127.0.0.1:11434/api/tags
-kubectl -n ai exec deployment/ollama -c model-bootstrap -- \
-  curl -fsS http://127.0.0.1:11434/api/ps
-
-# Pull an additional model into the persistent store.
-kubectl -n ai exec deployment/ollama -c ollama -- ollama pull MODEL:TAG
-
-# Explicitly unload the pinned Qwen model if VRAM needs to be reclaimed.
-kubectl -n ai exec deployment/ollama -c model-bootstrap -- \
-  curl -fsS -X POST http://127.0.0.1:11434/api/generate \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"qwen3.8-27b-128k","keep_alive":0}'
-
-# Logs and GPU telemetry
-kubectl -n ai logs deployment/ollama -c ollama
-kubectl -n ai logs deployment/ollama -c model-bootstrap
-kubectl get --raw \
-  '/api/v1/namespaces/kube-system/services/http:dcgm-exporter:9400/proxy/metrics'
-kubectl -n kube-system logs daemonset/dcgm-exporter
-
-# Recreate is safe with the all-GPU allocation.
-kubectl -n ai rollout restart deployment/ollama
-kubectl -n ai rollout status deployment/ollama --timeout=30m
+kubectl -n ai get pods,pvc,svc,ingress
+kubectl -n ai logs deployment/trellis -c trellis
+kubectl -n ai logs deployment/trellis -c fetch-models
+kubectl -n ai port-forward service/trellis 8080:8080
 ```
 
-The NixOS NVIDIA device plugin uses CDI. Plugin-generated CDI hooks assume
-`/usr/bin/nvidia-ctk`, so the host configuration and the plugin init container
-provide that stable FHS symlink to the Nix-store binary before registration.
+Ollama is deprecated and removed from the active app manifests; its model PVC
+is retained and untouched for now. The service requests one GPU and uses
+`Recreate`, so a replacement does not require a second GPU allocation. The
+auth token's existing hash is preserved while its scope is migrated from
+`ollama:invoke` to `trellis:generate`.
 
-## Validation record (2026-08-11)
+## Validation record
 
-- The pod was allocated `nvidia.com/gpu: 3`; Ollama discovered three 11.8 GiB
-  Titan Vs and selected its CUDA 12 compute library for all three.
-- Ollama selected one GPU per fitting model and fully offloaded every layer.
-  With all three models resident, DCGM reported approximately 6,620 MiB for
-  Qwen on GPU 2, 3,980 MiB for Phi on GPU 0, and 6,216 MiB for embeddings on
-  GPU 1. `OLLAMA_SCHED_SPREAD=false` did not force a small model across GPUs.
-- Qwen generated 128 tokens at 57.72 tokens/s. A cold reload after eviction
-  took 15.40 seconds. Phi generated 128 reasoning tokens at 84.22 tokens/s
-  with a 10.84-second cold load.
-- Native batched embeddings returned eight 1,024-dimensional vectors in
-  0.692 seconds. The OpenAI-compatible chat and embeddings APIs also passed.
-- Qwen, Phi, and the embedding model coexisted. After five idle minutes Qwen
-  and Phi disappeared from `/api/ps`; DCGM showed their GPUs return to 32 MiB
-  and 0 MiB used. A later request transparently reloaded Qwen.
-- The forced Markdown Vault rebuild embedded 18,222 chunks in 3,479 seconds
-  (57m59s), about 3.1 times faster than the previous approximately three-hour
-  CPU/FastEmbed run. The client currently hardcodes batches of four; DCGM
-  showed one Titan V at 100% and about 6.2 GiB during the rebuild. FTS,
-  semantic, and hybrid searches all returned results afterward.
-- This validation record predates the current model list; do not use historical
-  Qwen/Phi numbers as current performance guarantees.
-- A pod-template rollout completed in 53 seconds. Deployment events showed
-  the old replica scaled to zero before the new pod was created, so the
-  all-GPU allocation did not deadlock. The replacement found 11 existing
-  blobs, retained all three model digests and 9.7 GiB store size, and performed
-  no model downloads.
-- The Grafana dashboard and PrometheusRule definitions are removed from Git;
-  they remain in the cluster until ClickStack is verified and the targeted
-  cleanup is performed. Validate GPU metrics and Ollama log resource metadata
-  in ClickStack before manually retiring the existing stack.
+- Titan V detected by CUDA: compute capability 7.0, 12,050 MiB VRAM.
+- `GET /health`: `ok`.
+- Previous v0.8.1 deployment baseline, `POST /generate` at resolution 512:
+  HTTP 200 in 92.85 seconds,
+  returned a 5,708,548-byte glTF 2.0 GLB with one mesh, one material, and a
+  1024×1024 texture atlas.
+- Pinned-source build smoke-tested on nandstorm in an isolated pod using a
+  copy-on-write clone of the model PVC: `/health` returned `ok`,
+  `/capabilities` reported `multiview: true`, and `/generate` returned a valid
+  4,182,652-byte GLB. An async `/jobs` generation completed in 92.9 seconds;
+  its result endpoint returned a valid 4,726,828-byte GLB and deletion returned
+  `200`. Unknown job IDs returned `404`; invalid generate/refine/job requests
+  returned `400`.
+- Deployed build validated through the external authenticated ingress:
+  `/health` `ok`, `/capabilities` `{"multiview":true}`, `/generate` and
+  `/refine` returned valid GLBs (5,277,944 and 5,380,172 bytes), and the async
+  `/jobs` lifecycle returned `202` → `done` → result GLB → delete `200`.
+  Client-supplied `seed`, `resolution`, and `faces` were observed unchanged in
+  the server logs. CORS preflight returns `204` with `Authorization` allowed
+  on every documented route.
+- DCGM observed 100% GPU utilization during generation.

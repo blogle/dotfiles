@@ -1,3 +1,5 @@
 resources:
   - namespace.yaml
-  - ollama.yaml
+  - trellis-pvc.yaml
+  - trellis.yaml
+  - trellis-cors.yaml

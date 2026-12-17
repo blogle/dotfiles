@@ -1,0 +1,5 @@
+{
+  "type": "feat",
+  "semver": "minor",
+  "summary": "Deploy the current TRELLIS server API, including multi-view, refinement, and asynchronous jobs."
+}
