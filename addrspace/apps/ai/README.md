@@ -1,17 +1,23 @@
 # TRELLIS.2 image-to-3D API
 
-`trellis` runs `pwilkin/trellis.cpp` from upstream commit
-`7c600c64b547fddb989c66df0b1cb045add788ed`, built with CUDA 12.9 for Pascal
-and Volta GPUs. The immutable server image is built by
-`.github/workflows/trellis-image.yaml`. It uses one Titan V and Q8 GGUF weights
-from the pinned Hugging Face revision
-`a57397bd3d351599d9729fc144b3f87c3f87d65b`. Model files live on the independent
-24 GiB `trellis-data-zfs` retained PVC.
+`trellis` runs `pwilkin/trellis.cpp` (MIT) from upstream commit
+`7c600c64b547fddb989c66df0b1cb045add788ed`. The runtime is built by the
+[`blogle/trellis-builds`](https://github.com/blogle/trellis-builds) supply
+chain — never a fork, always a pinned upstream commit — and published as a
+checksummed release asset. The `fetch-runtime` init container downloads that
+pinned release, verifies its SHA-256, and installs it under
+`/trellis/runtime/<commit>/` on the data volume; the stock NVIDIA CUDA
+container runs it. Upgrades are deliberate pin bumps to another
+`upstream-<commit>` release. `fetch-models` downloads the Q8 GGUF weights from
+the pinned Hugging Face revision `a57397bd3d351599d9729fc144b3f87c3f87d65b`.
+Runtime and model files live on the independent 24 GiB `trellis-data-zfs`
+retained PVC.
 
-The server defaults to resolution 512 for the Titan V's 12 GiB of VRAM. A
-single-image 512 request completed in about 93 seconds in the initial test;
-multi-view, refinement, higher resolutions, or face targets can take longer.
-The worker processes one job at a time.
+Pass generation options such as resolution from the client; the deployment
+sets no request defaults (the upstream server default applies when a field is
+omitted). A single-image 512 request completed in about 93
+seconds in the initial test; multi-view, refinement, higher resolutions, or
+face targets can take longer. The worker processes one job at a time.
 
 ## API and authentication
 
@@ -70,8 +76,8 @@ requires a `mesh` part (GLB or OBJ) and one or more `image` parts. Supported
 fields include:
 
 - `seed`
-- `resolution`: `512`, `1024`, or `1536`; default is 512. Per-request values
-  override the deployment's `--res 512` default.
+- `resolution`: `512`, `1024`, or `1536`. Pass the desired value on each
+  request; if omitted, the upstream server chooses its own default.
 - `bg_removal`: `threshold` or `birefnet`
 - `faces`: QEM face target `>= 1000` or `auto`
 - Multi-view: repeat the `image` part and provide one `azimuths` value per
@@ -164,4 +170,11 @@ auth token's existing hash is preserved while its scope is migrated from
   its result endpoint returned a valid 4,726,828-byte GLB and deletion returned
   `200`. Unknown job IDs returned `404`; invalid generate/refine/job requests
   returned `400`.
+- Deployed build validated through the external authenticated ingress:
+  `/health` `ok`, `/capabilities` `{"multiview":true}`, `/generate` and
+  `/refine` returned valid GLBs (5,277,944 and 5,380,172 bytes), and the async
+  `/jobs` lifecycle returned `202` → `done` → result GLB → delete `200`.
+  Client-supplied `seed`, `resolution`, and `faces` were observed unchanged in
+  the server logs. CORS preflight returns `204` with `Authorization` allowed
+  on every documented route.
 - DCGM observed 100% GPU utilization during generation.
