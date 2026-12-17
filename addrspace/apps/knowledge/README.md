@@ -13,12 +13,12 @@ used for deployment.
 
 ## Collectors
 
-> **Hiatus (2026-12):** the Chadlands game is on hiatus, so its feed pipeline is
-> scaled down: `chadlands-collector` is suspended, and `telegram-collector` and
-> `chadlands-validator` run at zero replicas. To resume, set
-> `spec.suspend: false` on the CronJob and `replicas: 1` on both Deployments.
-> `ignis` and `markdown-vault-mcp` remain up; the vault frontends are not
-> game-specific.
+> **Hiatus (2026-12):** the Chadlands game is on hiatus and the whole knowledge
+> stack is scaled down: `chadlands-collector` and `chatgpt-collector` CronJobs
+> are suspended, and `telegram-collector`, `chadlands-validator`, `ignis`, and
+> `markdown-vault-mcp` run at zero replicas. PVCs, state, and configs are
+> retained. To resume, set `spec.suspend: false` on the CronJobs and
+> `replicas: 1` on all four Deployments.
 
 `telegram-collector` is a one-replica `Recreate` Deployment. It watches the
 configured Telegram streams and writes to the live vault at
