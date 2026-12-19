@@ -29,7 +29,7 @@ spec:
                       - nandstorm
       initContainers:
         - name: fetch-runtime
-          image: alpine:3.22.2@sha256:4b7ce07002c69e8f3d704a9c5d6fd3053be500b7f1c69fc0d80990c2ad8dd412
+          image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -67,7 +67,7 @@ spec:
             - name: data
               mountPath: /trellis
         - name: fetch-models
-          image: alpine:3.22.2@sha256:4b7ce07002c69e8f3d704a9c5d6fd3053be500b7f1c69fc0d80990c2ad8dd412
+          image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -106,7 +106,7 @@ spec:
               mountPath: /trellis
       containers:
         - name: trellis
-          image: nvidia/cuda:12.9.1-runtime-ubuntu24.04@sha256:1287141d283b8f06f45681b56a48a85791398c615888b1f96bfb9fc981392d98
+          image: nvidia/cuda:12.9.2-runtime-ubuntu24.04@sha256:6d2a0dabc50c3bf14d27fc66822b6b1f94a325807ace17bd1997762307790587
           imagePullPolicy: IfNotPresent
           command:
             - /trellis/runtime/7c600c64b547fddb989c66df0b1cb045add788ed/trellis-server
